@@ -54,7 +54,9 @@ public final class GramGlassPill extends FrameLayout {
         "    half h = sd < -thickness ? thickness : sqrt(sd * (-2.0 * thickness - sd));\n" +
         "    half refract_length = (h + 8.0 * thickness) / -refract_vec.z;\n" +
         "\n" +
-        "    uv += refract_vec.xy * refract_length * refract_intensity;\n" +
+        "    float2 off = float2(refract_vec.xy * refract_length * refract_intensity);\n" +
+        "    float lim = 36.0 * density;\n" +
+        "    uv += clamp(off, -lim, lim) * smoothstep(0.0, 1.8 * density, float(-sd));\n" +
         "  }\n" +
         "\n" +
         "  half4 c = srcOver(half4(foreground_color_premultiplied), img.eval(uv));\n" +
@@ -71,8 +73,8 @@ public final class GramGlassPill extends FrameLayout {
     private static String status = "sin intentar";
     /** y en ventana donde termina el feed; debajo está la página siguiente. */
     private static int feedBottom = Integer.MAX_VALUE;
+    private static long searched;
     private static float fadeTop = -1;
-    private static final float[] fadeRgb = new float[3];
     /** Videos y fotos grandes en pantalla, en orden de dibujo. */
     private static final ArrayList<View> media = new ArrayList<>();
 
@@ -103,8 +105,14 @@ public final class GramGlassPill extends FrameLayout {
 
     /** Copia cada video y anota las fotos que estén en pantalla. */
     private static void capture(View root) {
-        media.clear();
-        findMedia(root, root.getWidth(), media);
+        long now = android.os.SystemClock.uptimeMillis();
+        boolean stale = now - searched > 250 || media.isEmpty();
+        for (View m : media) stale |= !m.isAttachedToWindow();
+        if (stale) {
+            searched = now;
+            media.clear();
+            findMedia(root, root.getWidth(), media);
+        }
         // El video siguiente empieza donde termina el feed: no es parte del fondo
         media.removeIf(m -> {
             int[] at = new int[2];
@@ -113,9 +121,9 @@ public final class GramGlassPill extends FrameLayout {
         });
         frames.keySet().retainAll(media);
         for (View m : media) {
-            if (!(m instanceof TextureView)) continue;
+            if (!(m instanceof TextureView) || !((TextureView) m).isAvailable()) continue;
             TextureView v = (TextureView) m;
-            int w = Math.max(1, v.getWidth() / 3), h = Math.max(1, v.getHeight() / 3);
+            int w = Math.max(1, v.getWidth() / 4), h = Math.max(1, v.getHeight() / 4);
             Bitmap b = frames.get(v);
             if (b == null || b.getWidth() != w || b.getHeight() != h) {
                 b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
@@ -138,76 +146,81 @@ public final class GramGlassPill extends FrameLayout {
                 findMedia(((ViewGroup) v).getChildAt(i), screen, out);
     }
 
-    /** Degradado con el color del borde inferior del video. LIGHTEN no tapa texto claro. */
+    private static final int COLS = 24, ROWS = 48;
+    private static final float ABOVE_DP = 40;
+    private static final Bitmap fadeMap = Bitmap.createBitmap(COLS, ROWS, Bitmap.Config.ARGB_8888);
+    private static final float[][] fadeRgb = new float[COLS][3];
+    private static final int[] fadePixels = new int[COLS * ROWS];
+    /** Paint propio: con uno compartido, su alfa apagaba el degradado dentro de la barra. */
+    private static final Paint fadePaint = new Paint(Paint.FILTER_BITMAP_FLAG);
+    static { if (android.os.Build.VERSION.SDK_INT >= 29) fadePaint.setBlendMode(BlendMode.LIGHTEN); }
+
     private static void updateFade(View root) {
         View main = null;
         for (View m : media) if (main == null || area(m) > area(main)) main = m;
         fadeTop = -1;
         if (main == null) return;
+        Bitmap frame = frames.get(main); // las fotos no tienen copia: sin degradado
+        if (frame == null) return;
         int[] at = new int[2], base = new int[2];
         main.getLocationInWindow(at);
         root.getLocationInWindow(base);
         float end = at[1] + main.getHeight() * main.getScaleY();
         float gap = base[1] + root.getHeight() - end;
-        // Sin hueco, o video muy recortado: no se aplica
         if (gap <= 0 || gap > root.getHeight() * 0.30f) return;
-        Bitmap edge = frames.get(main);
-        try {
-            if (edge == null) {
-                edge = Bitmap.createBitmap(Math.max(1, main.getWidth() / 8),
-                        Math.max(1, main.getHeight() / 8), Bitmap.Config.ARGB_8888);
-                Canvas c = new Canvas(edge);
-                c.scale(1 / 8f, 1 / 8f);
-                main.draw(c);
+
+        int w = frame.getWidth(), h = frame.getHeight();
+        float dp = root.getResources().getDisplayMetrics().density;
+        float seam = ABOVE_DP * dp / (ABOVE_DP * dp + gap);
+        for (int x = 0; x < COLS; x++) {
+            float r = 0, g = 0, b = 0;
+            int n = 0;
+            for (int px = x * w / COLS; px < (x + 1) * w / COLS; px += 2)
+                for (int y = Math.max(0, h - 3); y < h; y++) {
+                    int c = frame.getPixel(px, y);
+                    r += Color.red(c); g += Color.green(c); b += Color.blue(c); n++;
+                }
+            if (n == 0) return;
+            float[] rgb = fadeRgb[x];
+            rgb[0] += (r / n - rgb[0]) * 0.35f;
+            rgb[1] += (g / n - rgb[1]) * 0.35f;
+            rgb[2] += (b / n - rgb[2]) * 0.35f;
+            float max = Math.max(1f, Math.max(rgb[0], Math.max(rgb[1], rgb[2])));
+            for (int y = 0; y < ROWS; y++) {
+                float t = y / (ROWS - 1f), alpha = 1f, light = 1f;
+                if (t < seam) {
+                    float a = t / seam;
+                    alpha = a * a * (3 - 2 * a);
+                } else {
+                    // En la unión, el color exacto; luego baja para que se lea el texto
+                    float d = (t - seam) / (1 - seam);
+                    float dim = Math.min(1f, d / 0.35f);
+                    dim = dim * dim * (3 - 2 * dim);
+                    light = 1 + (Math.min(1f, 105f / max) - 1) * dim;
+                    light *= 1 - 0.3f * d;
+                }
+                fadePixels[y * COLS + x] = Color.argb((int) (255 * alpha), (int) (rgb[0] * light),
+                        (int) (rgb[1] * light), (int) (rgb[2] * light));
             }
-        } catch (RuntimeException hardwareBitmap) {
-            return;
         }
-        float r = 0, g = 0, b = 0;
-        int n = 0;
-        for (int y = Math.max(0, edge.getHeight() - 8); y < edge.getHeight(); y += 2)
-            for (int x = 0; x < edge.getWidth(); x += 4) {
-                int c = edge.getPixel(x, y);
-                r += Color.red(c); g += Color.green(c); b += Color.blue(c); n++;
-            }
-        if (n == 0) return;
-        // Tope de brillo para que la descripción se siga leyendo
-        float k = Math.min(1f, 110f / Math.max(1f, Math.max(r, Math.max(g, b)) / n));
-        float[] target = {r / n * k, g / n * k, b / n * k};
-        // Cambio suave entre fotogramas, sin parpadeo
-        for (int i = 0; i < 3; i++) fadeRgb[i] += (target[i] - fadeRgb[i]) * 0.2f;
+        fadeMap.setPixels(fadePixels, 0, COLS, 0, 0, COLS, ROWS);
         fadeTop = end;
     }
 
-    private static int shade(float alpha, float light) {
-        return Color.argb((int) (255 * alpha), (int) (fadeRgb[0] * light),
-                (int) (fadeRgb[1] * light), (int) (fadeRgb[2] * light));
-    }
-
     /** end = borde inferior del video, en coordenadas del lienzo. */
-    private static void drawFade(Canvas canvas, Paint p, float end, float width, float bottom, float dp) {
-        float start = end - 56 * dp;
+    private static void drawFade(Canvas canvas, float left, float end, float width, float bottom, float dp) {
         if (bottom <= end) return;
-        float seam = (end - start) / (bottom - start);
-        p.setShader(new LinearGradient(0, start, 0, bottom,
-                new int[]{shade(0f, 1f), shade(0.35f, 1f), shade(1f, 1f), shade(1f, 0.75f), shade(1f, 0.5f)},
-                new float[]{0f, seam * 0.6f, seam, seam + (1 - seam) * 0.55f, 1f}, Shader.TileMode.CLAMP));
-        p.setBlendMode(BlendMode.LIGHTEN);
-        canvas.drawRect(0, start, width, bottom, p);
-        p.setBlendMode(null);
-        p.setShader(null);
+        canvas.drawBitmap(fadeMap, null, new RectF(left, end - ABOVE_DP * dp, left + width, bottom), fadePaint);
     }
 
     private static final class Fade extends View {
-        private final Paint p = new Paint();
-
         Fade(Context c) { super(c); }
 
         @Override protected void onDraw(Canvas canvas) {
             if (fadeTop < 0) return;
             int[] me = new int[2];
             getLocationInWindow(me);
-            drawFade(canvas, p, fadeTop - me[1], getWidth(), getHeight(),
+            drawFade(canvas, 0, fadeTop - me[1], getWidth(), getHeight(),
                     getResources().getDisplayMetrics().density);
         }
     }
@@ -266,7 +279,8 @@ public final class GramGlassPill extends FrameLayout {
                 View root = getRootView();
                 int[] base = new int[2];
                 root.getLocationInWindow(base);
-                drawFade(canvas, paint, fadeTop - me[1], getWidth(), base[1] + root.getHeight() - me[1], dp);
+                drawFade(canvas, base[0] - me[0], fadeTop - me[1], root.getWidth(),
+                        base[1] + root.getHeight() - me[1], dp);
             }
         }
     }
@@ -315,7 +329,7 @@ public final class GramGlassPill extends FrameLayout {
                 }
             }
             glass.invalidate();
-            postInvalidateDelayed(33);
+            postInvalidateDelayed(50);
         }
 
         private long down;
@@ -580,7 +594,7 @@ public final class GramGlassPill extends FrameLayout {
                     fadeTop = -1;
                 }
                 fade.invalidate();
-                root.postDelayed(this, 33);
+                root.postDelayed(this, 50);
             }
         });
     }
