@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-24T16:05:11",
-  "description": "## [1.0.0-dev.23](https://github.com/mck27164-design/TikTok-Por/compare/v1.0.0-dev.22...v1.0.0-dev.23) (2026-12-24)\n\n### ✨ New Features\n\n* interfaz nativa, degradado en GPU y progreso curvo ([41564fa](https://github.com/mck27164-design/TikTok-Por/commit/41564fab9e8ea20f9b50a78cc06cb3e4fcec1945))",
-  "download_url": "https://github.com/mck27164-design/TikTok-Por/releases/download/v1.0.0-dev.23/patches-1.0.0-dev.23.mpp",
+  "created_at": "2026-12-24T21:37:43",
+  "description": "## [1.0.0-dev.24](https://github.com/mck27164-design/TikTok-Por/compare/v1.0.0-dev.23...v1.0.0-dev.24) (2026-12-24)\n\n### 🔧 Improvements\n\n* degradado optimizado y sin degradado en fotos, fix nav bar ([feff9d1](https://github.com/mck27164-design/TikTok-Por/commit/feff9d11bd62fef85f2f1d9cb928b2f7a6ece2eb))",
+  "download_url": "https://github.com/mck27164-design/TikTok-Por/releases/download/v1.0.0-dev.24/patches-1.0.0-dev.24.mpp",
   "signature_download_url": "",
-  "version": "1.0.0-dev.23"
+  "version": "1.0.0-dev.24"
 }
