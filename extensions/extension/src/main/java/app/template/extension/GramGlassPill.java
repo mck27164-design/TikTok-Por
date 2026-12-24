@@ -267,7 +267,8 @@ public final class GramGlassPill extends FrameLayout {
             int[] at = new int[2];
             for (View v : media) {
                 v.getLocationInWindow(at);
-                if (at[1] >= y + height || at[1] + v.getHeight() * v.getScaleY() <= y - height) continue;
+                if (at[1] >= y + height || at[1] + v.getHeight() * v.getScaleY() <= y - height
+                        || at[0] >= x + width || at[0] + v.getWidth() * v.getScaleX() <= x) continue;
                 c.save();
                 c.translate(at[0] - x, at[1] - y);
                 drawMedia(c, v);
@@ -301,6 +302,7 @@ public final class GramGlassPill extends FrameLayout {
 
         /** 0 = completa con títulos, 1 = compacta solo con iconos. */
         float small;
+        int state;
         /** Página sobre la barra, cuando no hay video. */
         View behind;
         private final RenderNode back = new RenderNode("gram_back");
@@ -748,6 +750,7 @@ public final class GramGlassPill extends FrameLayout {
     private static String owner(View v) {
         if (v.getContentDescription() == null) return "";
         String info = v.getContentDescription().toString().toLowerCase(java.util.Locale.ROOT).trim();
+        if (!info.contains("profile") && !info.contains("perfil")) return "";
         String who = info.replaceAll("(['’]s)? profile$", "").replaceAll("^(foto de )?perfil de ", "").trim();
         return who.equals(info) ? "" : who;
     }
@@ -823,9 +826,17 @@ public final class GramGlassPill extends FrameLayout {
             name.getOverlay().add(this);
         }
 
+        private CharSequence seenText, seenDescription;
+        private boolean same;
+
         boolean valid() {
-            return item.isAttachedToWindow() && name.isAttachedToWindow() && face.isAttachedToWindow()
-                    && owner(face).equals(who) && matches(name, who);
+            if (!item.isAttachedToWindow() || !name.isAttachedToWindow() || !face.isAttachedToWindow()) return false;
+            if (seenText != name.getText() || seenDescription != face.getContentDescription()) {
+                seenText = name.getText();
+                seenDescription = face.getContentDescription();
+                same = owner(face).equals(who) && matches(name, who);
+            }
+            return same;
         }
 
         void findPlus() {
@@ -1092,7 +1103,7 @@ public final class GramGlassPill extends FrameLayout {
 
     /** Diagnóstico: mantener presionada la píldora de arriba. */
     private static void report(View root, Context c) {
-        StringBuilder out = new StringBuilder("v14 " + social + ", medios " + media.size() + ", barra " + (skin != null)
+        StringBuilder out = new StringBuilder("v15 " + social + ", medios " + media.size() + ", barra " + (skin != null)
                 + ", progreso " + (seek != null) + "\nError: " + c.getSharedPreferences("gram", 0).getString("error", "ninguno") + "\n");
         for (Card card : cards) {
             if (!card.name.isShown() || area(card.name) == 0) continue;
@@ -1195,10 +1206,14 @@ public final class GramGlassPill extends FrameLayout {
     private static void update(ViewGroup root, GramGlassPill top, GramGlassPill search, GramGlassPill live) {
         float d = root.getResources().getDisplayMetrics().density;
         refreshMedia(root);
-        // Repinta el glass aunque el video no avise: evita que se quede gris
-        top.glass.invalidate();
-        search.glass.invalidate();
-        live.glass.invalidate();
+        // Repinta de vez en cuando aunque el video no avise: evita que se quede gris
+        if (++passes % 4 == 0 || !media.equals(drawnMedia)) {
+            drawnMedia.clear();
+            drawnMedia.addAll(media);
+            top.glass.invalidate();
+            search.glass.invalidate();
+            live.glass.invalidate();
+        }
         ArrayList<View> none = new ArrayList<>();
         boolean video = bigVideo(root);
         searching = searchOpen(root, root.getHeight());
@@ -1227,6 +1242,8 @@ public final class GramGlassPill extends FrameLayout {
             if (skin == null || skin.bar != bar || bar.getBackground() != skin) {
                 if (skin != null && skin.bar.getBackground() == skin) skin.bar.setBackground(skin.original);
                 skin = new NavSkin(bar);
+                if (shrink != null) shrink.cancel();
+                shrinkTo = 0;
             }
             skin.cells.clear();
             skin.cells.addAll(cells);
@@ -1236,10 +1253,18 @@ public final class GramGlassPill extends FrameLayout {
             for (View v = (View) bar.getParent(); v != null && v.getHeight() < root.getHeight() / 5;
                     v = v.getParent() instanceof View ? (View) v.getParent() : null)
                 if (v.getBackground() != null) v.getBackground().mutate().setAlpha(video ? 0 : 255);
-            skin.behind = video ? null : pageBehind(bar, root);
-            skin.recordBehind();
+            View behind = video ? null : pageBehind(bar, root);
+            boolean changed = behind != skin.behind;
+            skin.behind = behind;
+            // La página solo se vuelve a grabar si cambió o, por si carga imágenes, cada 1,2 s
+            if (changed || passes % 4 == 0) skin.recordBehind();
             skin.arrange();
-            skin.invalidateSelf();
+            int state = video ? 1 : 2;
+            for (View cell : cells) state = state * 31 + (selected(cell) ? 1 : 0);
+            if (changed || state != skin.state || passes % 4 == 0) {
+                skin.state = state;
+                skin.invalidateSelf();
+            }
             findSeek(root);
         }
 
@@ -1375,6 +1400,8 @@ public final class GramGlassPill extends FrameLayout {
     }
 
     private static boolean searching, finger;
+    private static int passes;
+    private static final ArrayList<View> drawnMedia = new ArrayList<>();
     private static long scrolled;
     private static final java.util.WeakHashMap<View, FieldSkin> skins = new java.util.WeakHashMap<>();
     private static android.animation.ValueAnimator shrink;
@@ -1404,12 +1431,14 @@ public final class GramGlassPill extends FrameLayout {
 
     /** Glass como fondo del campo de comentario y del buscador de un video abierto. */
     private static final class FieldSkin extends Drawable {
-        final View field;
+        private final java.lang.ref.WeakReference<View> ref;
         private final Lens lens = new Lens(false);
 
-        FieldSkin(View field) { this.field = field; }
+        FieldSkin(View field) { ref = new java.lang.ref.WeakReference<>(field); }
 
         @Override public void draw(Canvas canvas) {
+            View field = ref.get();
+            if (field == null) return;
             int[] at = new int[2];
             field.getLocationInWindow(at);
             lens.draw(canvas, at[0], at[1], field.getWidth(), field.getHeight(),
@@ -1442,8 +1471,8 @@ public final class GramGlassPill extends FrameLayout {
                         b = field.getPaddingBottom();
                 field.setBackground(mine);
                 field.setPadding(l, tp, r, b);
+                mine.invalidateSelf();
             }
-            mine.invalidateSelf();
         }
     }
 
@@ -1479,7 +1508,8 @@ public final class GramGlassPill extends FrameLayout {
     /** Observa el dedo sin consumir nada: pasa todo al receptor original de la ventana. */
     private static void watchScroll(Activity activity, View root) {
         final Window.Callback original = activity.getWindow().getCallback();
-        final float[] last = new float[1];
+        if (original == null) return;
+        final float[] last = new float[2];
         final float slop = 10 * root.getResources().getDisplayMetrics().density;
         final Runnable rest = new Runnable() {
             @Override public void run() {
@@ -1493,11 +1523,16 @@ public final class GramGlassPill extends FrameLayout {
                     if (method.getName().equals("dispatchTouchEvent")) {
                         MotionEvent e = (MotionEvent) args[0];
                         int action = e.getActionMasked();
-                        if (action == MotionEvent.ACTION_DOWN) last[0] = e.getRawY();
+                        if (action == MotionEvent.ACTION_DOWN) {
+                            last[0] = e.getRawY();
+                            last[1] = e.getRawX();
+                        }
                         finger = action != MotionEvent.ACTION_UP && action != MotionEvent.ACTION_CANCEL;
                         float dy = e.getRawY() - last[0];
-                        if (action == MotionEvent.ACTION_MOVE && Math.abs(dy) > slop) {
+                        float dx = e.getRawX() - last[1];
+                        if (action == MotionEvent.ACTION_MOVE && Math.abs(dy) > slop && Math.abs(dy) > Math.abs(dx)) {
                             last[0] = e.getRawY();
+                            last[1] = e.getRawX();
                             shrink(dy < 0 && !bigVideo(root) ? 1 : 0);
                         }
                         root.removeCallbacks(rest);
@@ -1544,7 +1579,11 @@ public final class GramGlassPill extends FrameLayout {
         media.clear();
         fills.clear();
         cards.clear();
+        drawnMedia.clear();
+        skins.clear();
         skin = null;
+        seek = null;
+        liveIcon = null;
         root.addView(top, new FrameLayout.LayoutParams(1, 1, Gravity.TOP | Gravity.LEFT));
         root.addView(search, new FrameLayout.LayoutParams(1, 1, Gravity.TOP | Gravity.LEFT));
         root.addView(live, new FrameLayout.LayoutParams(1, 1, Gravity.TOP | Gravity.LEFT));
@@ -1560,7 +1599,6 @@ public final class GramGlassPill extends FrameLayout {
             safe(app, () -> {
                 for (Card c : cards) if (c.valid()) c.apply(root);
                 touch.track(!searching || bigVideo(root));
-                if (skin != null) skin.arrange();
                 boolean dirty = false;
                 long place = sheet ? 1 : 0;
                 int[] at = new int[2];
@@ -1602,6 +1640,12 @@ public final class GramGlassPill extends FrameLayout {
         root.getViewTreeObserver().addOnGlobalLayoutListener(() -> safe(app, () -> scan(root)));
         root.post(new Runnable() {
             @Override public void run() {
+                // Actividad destruida: se detiene. En segundo plano: espera sin trabajar
+                if (activity.isDestroyed()) return;
+                if (root.getWindowVisibility() != View.VISIBLE) {
+                    root.postDelayed(this, 300);
+                    return;
+                }
                 safe(app, () -> {
                     scan(root);
                     update(root, top, search, live);
