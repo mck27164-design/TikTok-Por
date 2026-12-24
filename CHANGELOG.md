@@ -1,3 +1,9 @@
+## [1.0.0-dev.11](https://github.com/mck27164-design/TikTok-Por/compare/v1.0.0-dev.10...v1.0.0-dev.11) (2026-12-24)
+
+### 🐛 Bug Fixes
+
+* barra con medidas de la referencia ([7ea4d99](https://github.com/mck27164-design/TikTok-Por/commit/7ea4d99f530fe8be3edee7416e2890cfcdacd14f))
+
 ## [1.0.0-dev.10](https://github.com/mck27164-design/TikTok-Por/compare/v1.0.0-dev.9...v1.0.0-dev.10) (2026-12-24)
 
 ### 🐛 Bug Fixes
