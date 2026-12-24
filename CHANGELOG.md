@@ -1,3 +1,9 @@
+## [1.0.0-dev.20](https://github.com/mck27164-design/TikTok-Por/compare/v1.0.0-dev.19...v1.0.0-dev.20) (2026-12-24)
+
+### ✨ New Features
+
+* barra de 3 pildoras y degradado progresivo ([ab430df](https://github.com/mck27164-design/TikTok-Por/commit/ab430df9b46fe2c510e55c462b120693795e4709))
+
 ## [1.0.0-dev.19](https://github.com/mck27164-design/TikTok-Por/compare/v1.0.0-dev.18...v1.0.0-dev.19) (2026-12-24)
 
 ### 🐛 Bug Fixes
