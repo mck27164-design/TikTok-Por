@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-24T06:37:40",
-  "description": "## [1.0.0-dev.21](https://github.com/mck27164-design/TikTok-Por/compare/v1.0.0-dev.20...v1.0.0-dev.21) (2026-12-24)\n\n### 🐛 Bug Fixes\n\n* autor, pildora lateral, boton LIVE e iconos y texto mas grandes ([8d29cd7](https://github.com/mck27164-design/TikTok-Por/commit/8d29cd718bc671ec3ccd1a06c4d73a97d1d65304))",
-  "download_url": "https://github.com/mck27164-design/TikTok-Por/releases/download/v1.0.0-dev.21/patches-1.0.0-dev.21.mpp",
+  "created_at": "2026-12-24T06:49:42",
+  "description": "## [1.0.0-dev.22](https://github.com/mck27164-design/TikTok-Por/compare/v1.0.0-dev.21...v1.0.0-dev.22) (2026-12-24)\n\n### 🐛 Bug Fixes\n\n* autor sin parpadeo, follow rojo, sin pildora lateral e iconos ajustados ([4513442](https://github.com/mck27164-design/TikTok-Por/commit/45134427a816173b2484e9b25f8ebcaff0e418f9))",
+  "download_url": "https://github.com/mck27164-design/TikTok-Por/releases/download/v1.0.0-dev.22/patches-1.0.0-dev.22.mpp",
   "signature_download_url": "",
-  "version": "1.0.0-dev.21"
+  "version": "1.0.0-dev.22"
 }
