@@ -1,3 +1,9 @@
+## [1.0.0-dev.5](https://github.com/mck27164-design/TikTok-Por/compare/v1.0.0-dev.4...v1.0.0-dev.5) (2026-12-24)
+
+### 🐛 Bug Fixes
+
+* captura de video, franja negra y diagnostico ([16497c6](https://github.com/mck27164-design/TikTok-Por/commit/16497c6ccba035d118c4f0ba3dd7bb725dfbd0c1))
+
 ## [1.0.0-dev.4](https://github.com/mck27164-design/TikTok-Por/compare/v1.0.0-dev.3...v1.0.0-dev.4) (2026-12-24)
 
 ### 🐛 Bug Fixes
