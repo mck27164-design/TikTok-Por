@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-24T04:41:19",
-  "description": "## [1.0.0-dev.17](https://github.com/mck27164-design/TikTok-Por/compare/v1.0.0-dev.16...v1.0.0-dev.17) (2026-12-24)\n\n### 🔧 Improvements\n\n* relleno mas ligero, menos tapado y sin franja al deslizar ([9f39789](https://github.com/mck27164-design/TikTok-Por/commit/9f3978928e7924a2778ebfe5bae5cf756338ed0b))",
-  "download_url": "https://github.com/mck27164-design/TikTok-Por/releases/download/v1.0.0-dev.17/patches-1.0.0-dev.17.mpp",
+  "created_at": "2026-12-24T05:00:54",
+  "description": "## [1.0.0-dev.18](https://github.com/mck27164-design/TikTok-Por/compare/v1.0.0-dev.17...v1.0.0-dev.18) (2026-12-24)\n\n### 🐛 Bug Fixes\n\n* difuminado suave, comentarios y barra superior ([0e0bdc1](https://github.com/mck27164-design/TikTok-Por/commit/0e0bdc1c314dfb11491059a06ce22ba08132f004))",
+  "download_url": "https://github.com/mck27164-design/TikTok-Por/releases/download/v1.0.0-dev.18/patches-1.0.0-dev.18.mpp",
   "signature_download_url": "",
-  "version": "1.0.0-dev.17"
+  "version": "1.0.0-dev.18"
 }
