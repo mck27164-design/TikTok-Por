@@ -69,6 +69,10 @@ public final class GramGlassPill extends FrameLayout {
     private static final String TAG = "gram_pill";
     private static final java.util.LinkedHashMap<TextureView, Bitmap> frames = new java.util.LinkedHashMap<>();
     private static String status = "sin intentar";
+    /** y en ventana donde termina el feed; debajo está la página siguiente. */
+    private static int feedBottom = Integer.MAX_VALUE;
+    private static float fadeTop = -1;
+    private static final float[] fadeRgb = new float[3];
     /** Videos y fotos grandes en pantalla, en orden de dibujo. */
     private static final ArrayList<View> media = new ArrayList<>();
 
@@ -101,6 +105,12 @@ public final class GramGlassPill extends FrameLayout {
     private static void capture(View root) {
         media.clear();
         findMedia(root, root.getWidth(), media);
+        // El video siguiente empieza donde termina el feed: no es parte del fondo
+        media.removeIf(m -> {
+            int[] at = new int[2];
+            m.getLocationInWindow(at);
+            return at[1] >= feedBottom - 2;
+        });
         frames.keySet().retainAll(media);
         for (View m : media) {
             if (!(m instanceof TextureView)) continue;
@@ -114,10 +124,11 @@ public final class GramGlassPill extends FrameLayout {
             v.getBitmap(b);
         }
         status = "videos: " + frames.size() + ", medios: " + media.size();
+        updateFade(root);
     }
 
     private static void findMedia(View v, int screen, ArrayList<View> out) {
-        if (!v.isShown() || v.getAlpha() == 0f || v instanceof GramGlassPill) return;
+        if (!v.isShown() || v.getAlpha() == 0f || v instanceof GramGlassPill || v instanceof Fade) return;
         boolean video = v instanceof TextureView && ((TextureView) v).isAvailable();
         boolean photo = v instanceof ImageView && ((ImageView) v).getDrawable() != null
                 && v.getWidth() > screen * 0.7f && v.getHeight() > screen * 0.3f;
@@ -125,6 +136,80 @@ public final class GramGlassPill extends FrameLayout {
         if (v instanceof ViewGroup)
             for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++)
                 findMedia(((ViewGroup) v).getChildAt(i), screen, out);
+    }
+
+    /** Degradado con el color del borde inferior del video. LIGHTEN no tapa texto claro. */
+    private static void updateFade(View root) {
+        View main = null;
+        for (View m : media) if (main == null || area(m) > area(main)) main = m;
+        fadeTop = -1;
+        if (main == null) return;
+        int[] at = new int[2], base = new int[2];
+        main.getLocationInWindow(at);
+        root.getLocationInWindow(base);
+        float end = at[1] + main.getHeight() * main.getScaleY();
+        float gap = base[1] + root.getHeight() - end;
+        // Sin hueco, o video muy recortado: no se aplica
+        if (gap <= 0 || gap > root.getHeight() * 0.30f) return;
+        Bitmap edge = frames.get(main);
+        try {
+            if (edge == null) {
+                edge = Bitmap.createBitmap(Math.max(1, main.getWidth() / 8),
+                        Math.max(1, main.getHeight() / 8), Bitmap.Config.ARGB_8888);
+                Canvas c = new Canvas(edge);
+                c.scale(1 / 8f, 1 / 8f);
+                main.draw(c);
+            }
+        } catch (RuntimeException hardwareBitmap) {
+            return;
+        }
+        float r = 0, g = 0, b = 0;
+        int n = 0;
+        for (int y = Math.max(0, edge.getHeight() - 8); y < edge.getHeight(); y += 2)
+            for (int x = 0; x < edge.getWidth(); x += 4) {
+                int c = edge.getPixel(x, y);
+                r += Color.red(c); g += Color.green(c); b += Color.blue(c); n++;
+            }
+        if (n == 0) return;
+        // Tope de brillo para que la descripción se siga leyendo
+        float k = Math.min(1f, 110f / Math.max(1f, Math.max(r, Math.max(g, b)) / n));
+        float[] target = {r / n * k, g / n * k, b / n * k};
+        // Cambio suave entre fotogramas, sin parpadeo
+        for (int i = 0; i < 3; i++) fadeRgb[i] += (target[i] - fadeRgb[i]) * 0.2f;
+        fadeTop = end;
+    }
+
+    private static int shade(float alpha, float light) {
+        return Color.argb((int) (255 * alpha), (int) (fadeRgb[0] * light),
+                (int) (fadeRgb[1] * light), (int) (fadeRgb[2] * light));
+    }
+
+    /** end = borde inferior del video, en coordenadas del lienzo. */
+    private static void drawFade(Canvas canvas, Paint p, float end, float width, float bottom, float dp) {
+        float start = end - 56 * dp;
+        if (bottom <= end) return;
+        float seam = (end - start) / (bottom - start);
+        p.setShader(new LinearGradient(0, start, 0, bottom,
+                new int[]{shade(0f, 1f), shade(0.35f, 1f), shade(1f, 1f), shade(1f, 0.75f), shade(1f, 0.5f)},
+                new float[]{0f, seam * 0.6f, seam, seam + (1 - seam) * 0.55f, 1f}, Shader.TileMode.CLAMP));
+        p.setBlendMode(BlendMode.LIGHTEN);
+        canvas.drawRect(0, start, width, bottom, p);
+        p.setBlendMode(null);
+        p.setShader(null);
+    }
+
+    private static final class Fade extends View {
+        private final Paint p = new Paint();
+
+        Fade(Context c) { super(c); }
+
+        @Override protected void onDraw(Canvas canvas) {
+            if (fadeTop < 0) return;
+            int[] me = new int[2];
+            getLocationInWindow(me);
+            drawFade(canvas, p, fadeTop - me[1], getWidth(), getHeight(),
+                    getResources().getDisplayMetrics().density);
+        }
     }
 
     private final class Glass extends View {
@@ -163,6 +248,9 @@ public final class GramGlassPill extends FrameLayout {
             canvas.drawColor(Color.BLACK);
             int[] me = new int[2], src = new int[2];
             getLocationInWindow(me);
+            canvas.save();
+            // Nada de lo que asome por debajo del feed (video siguiente al deslizar)
+            if (feedBottom != Integer.MAX_VALUE) canvas.clipRect(0, -getHeight(), getWidth(), feedBottom - me[1]);
             for (View v : media) {
                 v.getLocationInWindow(src);
                 canvas.save();
@@ -172,6 +260,13 @@ public final class GramGlassPill extends FrameLayout {
                 if (frame != null) canvas.drawBitmap(frame, null, new RectF(0, 0, v.getWidth(), v.getHeight()), null);
                 else if (v instanceof ImageView) v.draw(canvas);
                 canvas.restore();
+            }
+            canvas.restore();
+            if (fadeTop >= 0) {
+                View root = getRootView();
+                int[] base = new int[2];
+                root.getLocationInWindow(base);
+                drawFade(canvas, paint, fadeTop - me[1], getWidth(), base[1] + root.getHeight() - me[1], dp);
             }
         }
     }
@@ -408,6 +503,12 @@ public final class GramGlassPill extends FrameLayout {
                     root.getWidth() - (int) (26 * d), (int) (50 * d));
         }
         bottom.show(cells);
+        feedBottom = Integer.MAX_VALUE;
+        if (!cells.isEmpty()) {
+            int[] edge = new int[2];
+            cells.get(0).getLocationInWindow(edge);
+            feedBottom = edge[1];
+        }
         if (!cells.isEmpty())
             for (View v = bar; v != null && v.getHeight() < root.getHeight() / 5;
                     v = v.getParent() instanceof View ? (View) v.getParent() : null)
@@ -455,6 +556,8 @@ public final class GramGlassPill extends FrameLayout {
         GramGlassPill top = new GramGlassPill(activity, TOP), bottom = new GramGlassPill(activity, BOTTOM),
                 search = new GramGlassPill(activity, SEARCH);
         top.setTag(TAG);
+        final Fade fade = new Fade(activity);
+        root.addView(fade, new FrameLayout.LayoutParams(-1, -1));
         FrameLayout.LayoutParams t = new FrameLayout.LayoutParams(-1, (int) (36 * d), Gravity.TOP);
         t.setMargins((int) (10 * d), (int) (34 * d), (int) (58 * d), 0);
         root.addView(top, t);
@@ -472,7 +575,11 @@ public final class GramGlassPill extends FrameLayout {
             @Override public void run() {
                 if (top.isShown() || bottom.isShown()) {
                     capture(root);
+                } else {
+                    media.clear();
+                    fadeTop = -1;
                 }
+                fade.invalidate();
                 root.postDelayed(this, 33);
             }
         });
