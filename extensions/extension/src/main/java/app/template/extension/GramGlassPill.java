@@ -284,7 +284,8 @@ public final class GramGlassPill extends FrameLayout {
             } else if (mode == RAIL) {
                 int[] me = new int[2];
                 getLocationInWindow(me);
-                tap(targets.get(0), e.getX() + me[0], e.getY() + me[1]);
+                for (View button : targets)
+                    if (tap(button, e.getX() + me[0], e.getY() + me[1])) break;
             } else {
                 int i = (int) (e.getX() / (getWidth() / (float) targets.size()));
                 click(targets.get(Math.max(0, Math.min(i, targets.size() - 1))));
@@ -427,7 +428,7 @@ public final class GramGlassPill extends FrameLayout {
         if (v instanceof ViewGroup) {
             for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++)
                 rail(((ViewGroup) v).getChildAt(i), root, out);
-        } else if (v instanceof TextView && label(v).matches("[0-9].{0,8}") && area(v) > 0) {
+        } else if (label(v).matches("[0-9].{0,8}") && area(v) > 0) {
             int[] at = new int[2];
             v.getLocationInWindow(at);
             if (at[0] < root.getWidth() * 0.8f || at[1] < root.getHeight() * 0.3f) return;
@@ -486,6 +487,15 @@ public final class GramGlassPill extends FrameLayout {
         }
         sortBy(cells, 0);
         if (cells.size() < 4 || cells.size() > 6) cells.clear();
+        if (!cells.isEmpty()) {
+            int[] cell = new int[2], base = new int[2];
+            cells.get(0).getLocationInWindow(cell);
+            root.getLocationInWindow(base);
+            int high = 0;
+            for (View c : cells) high = Math.max(high, c.getHeight());
+            setBounds(bottom, (int) (18 * d), cell[1] - base[1] + (int) (2 * d),
+                    root.getWidth() - (int) (36 * d), Math.min(high - (int) (2 * d), (int) (58 * d)));
+        }
         bottom.show(cells);
         if (!cells.isEmpty())
             for (View v = bar; v != null && v.getHeight() < root.getHeight() / 5;
@@ -498,12 +508,26 @@ public final class GramGlassPill extends FrameLayout {
         View column = counts.size() < 3 ? null : common(counts.get(0), counts.get(counts.size() - 1));
         if (column != null && (column.getWidth() > root.getWidth() * 0.3f
                 || column.getHeight() > root.getHeight() * 0.7f)) column = null;
-        ArrayList<View> one = new ArrayList<>();
-        if (column != null) {
-            one.add(column);
-            place(side, column, root, (int) (50 * d), column.getHeight());
+        // Solo los botones con número: el avatar y el disco quedan fuera de la cápsula
+        ArrayList<View> buttons = new ArrayList<>();
+        if (column != null)
+            for (View count : counts) {
+                View b = count;
+                while (b.getParent() != column && b.getParent() instanceof View) b = (View) b.getParent();
+                if (b.getParent() == column && !buttons.contains(b)) buttons.add(b);
+            }
+        if (buttons.size() < 3) buttons.clear();
+        else {
+            int[] first = new int[2], last = new int[2], base = new int[2];
+            View end = buttons.get(buttons.size() - 1);
+            buttons.get(0).getLocationInWindow(first);
+            end.getLocationInWindow(last);
+            root.getLocationInWindow(base);
+            int w = (int) (50 * d);
+            setBounds(side, first[0] - base[0] + (buttons.get(0).getWidth() - w) / 2, first[1] - base[1],
+                    w, last[1] + end.getHeight() - first[1]);
         }
-        side.show(one);
+        side.show(buttons);
 
         View lupa = find(root, true, "Buscar", "Search");
         ArrayList<View> found = new ArrayList<>();
@@ -520,8 +544,16 @@ public final class GramGlassPill extends FrameLayout {
         root.getLocationInWindow(base);
         int left = at[0] - base[0] + (over.getWidth() - w) / 2;
         int top = at[1] - base[1] + (over.getHeight() - h) / 2;
+        setBounds(glass, left, top, w, h);
+    }
+
+    private static void setBounds(View glass, int left, int top, int w, int h) {
         FrameLayout.LayoutParams p = (FrameLayout.LayoutParams) glass.getLayoutParams();
-        if (p.leftMargin != left || p.topMargin != top || p.height != h) {
+        if (p.gravity != (Gravity.TOP | Gravity.LEFT) || p.leftMargin != left || p.topMargin != top
+                || p.width != w || p.height != h) {
+            p.gravity = Gravity.TOP | Gravity.LEFT;
+            p.bottomMargin = 0;
+            p.rightMargin = 0;
             p.width = w;
             p.height = h;
             p.leftMargin = left;
