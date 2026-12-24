@@ -1,3 +1,9 @@
+## [1.0.0-dev.19](https://github.com/mck27164-design/TikTok-Por/compare/v1.0.0-dev.18...v1.0.0-dev.19) (2026-12-24)
+
+### 🐛 Bug Fixes
+
+* union sin linea y barra superior centrada 22 ([e4744d5](https://github.com/mck27164-design/TikTok-Por/commit/e4744d547426040795717270c8d40167ff82e08c))
+
 ## [1.0.0-dev.18](https://github.com/mck27164-design/TikTok-Por/compare/v1.0.0-dev.17...v1.0.0-dev.18) (2026-12-24)
 
 ### 🐛 Bug Fixes
