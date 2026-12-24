@@ -69,46 +69,56 @@ public final class GramGlassPill extends FrameLayout {
         "  return c;\n" +
         "}\n";
 
-    /** Relleno borroso. EDGE difumina el final del propio video y BELOW rellena la franja. */
+    /** Misma curva de sombra en las dos capas: así no hay costura entre video, franja y barra. */
+    private static final String SHADE =
+        "half shade(float y, float from, float to) {\n" +
+        "  float t = clamp((y - from) / (to - from), 0.0, 1.0);\n" +
+        "  return mix(1.0, " + "0.28" + ", t * t * (3.0 - 2.0 * t));\n" +
+        "}\n" +
+        "half noise(float2 p) {\n" +
+        "  return (fract(sin(dot(p, float2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;\n" +
+        "}\n";
+    /** EDGE desenfoca de forma progresiva el final del video; BELOW continúa sus colores. */
     private static final String EDGE_AGSL =
         "uniform shader img;\n" +
         "uniform shader soft;\n" +
         "uniform float width;\n" +
         "uniform float height;\n" +
         "uniform float band;\n" +
-        "uniform float radius;\n" +
+        "uniform float span;\n" +
+        "uniform float radius;\n" + SHADE +
         "half4 main(float2 p) {\n" +
         "  if (p.y > height) return img.eval(p);\n" +
         "  float k = clamp((p.y - height + band) / band, 0.0, 1.0);\n" +
         "  if (k <= 0.0) return img.eval(p);\n" +
         "  half3 sum = half3(0.0);\n" +
-        "  float r = radius * k;\n" +
-        "  for (int i = 0; i < 24; i++) {\n" +
+        "  float r = radius * k * k;\n" +
+        "  for (int i = 0; i < 32; i++) {\n" +
         "    float a = float(i) * 2.39996;\n" +
-        "    float2 q = p + r * sqrt((float(i) + 0.5) / 24.0) * float2(cos(a), sin(a));\n" +
+        "    float2 q = p + r * sqrt((float(i) + 0.5) / 32.0) * float2(cos(a), sin(a));\n" +
         "    sum += img.eval(float2(clamp(q.x, 0.5, width - 0.5), min(q.y, height - 0.5))).rgb;\n" +
         "  }\n" +
-        "  float m = k * k * k * (k * (k * 6.0 - 15.0) + 10.0);\n" +
-        "  half3 c = mix(sum / 24.0, soft.eval(p).rgb, m);\n" +
-        "  c += (fract(sin(dot(p, float2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;\n" +
+        "  half3 c = mix(sum / 32.0, soft.eval(p).rgb, smoothstep(0.35, 1.0, k));\n" +
+        "  c = c * shade(p.y, height - band, height + span) + noise(p);\n" +
         "  return half4(c, 1.0);\n" +
         "}\n";
     private static final String BELOW_AGSL =
         "uniform shader soft;\n" +
         "uniform float height;\n" +
-        "uniform float len;\n" +
+        "uniform float band;\n" +
+        "uniform float span;\n" +
         "uniform float feather;\n" +
-        "uniform float fold;\n" +
+        SHADE +
         "half4 main(float2 p) {\n" +
-        "  float2 q = float2(p.x, mix(p.y, height - abs(p.y - height), fold));\n" +
-        "  float t = clamp((p.y - height) / len, 0.0, 1.0);\n" +
-        "  half3 c = soft.eval(q).rgb * mix(1.0, 0.4, smoothstep(0.0, 1.0, t));\n" +
-        "  c += (fract(sin(dot(p, float2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;\n" +
+        "  float d = p.y - height;\n" +
+        // Solo se estira la zona baja del video: los colores no saltan
+        "  float y = d > 0.0 ? height - d * 0.35 : p.y;\n" +
+        "  half3 c = soft.eval(float2(p.x, y)).rgb * shade(p.y, height - band, height + span) + noise(p);\n" +
         "  float a = smoothstep(height - feather, height, p.y);\n" +
         "  return half4(c * a, a);\n" +
         "}\n";
     /** Alto del difuminado sobre el video y desenfoque fino antes de pasar al muy borroso. */
-    private static final float BAND_DP = 32, EDGE_DP = 6, FEATHER_DP = 20;
+    private static final float BAND_DP = 40, SPAN_DP = 130, EDGE_DP = 13, FEATHER_DP = 20;
     /** Ancho de la copia muy borrosa y radio de su desenfoque (más radio = más borroso). */
     private static final int SOFT_W = 45, SOFT_R = 3;
     /** Todo lo de un video, para reutilizar memoria en vez de crearla en cada copia. */
@@ -132,7 +142,9 @@ public final class GramGlassPill extends FrameLayout {
     private static boolean sheet;
     private static int tick;
 
-    private static final int TOP = 0, BOTTOM = 1, RAIL = 2, SEARCH = 3;
+    private static final int TOP = 0, BOTTOM = 1, RAIL = 2, SEARCH = 3, LIVE = 4, FOLLOW = 5;
+    /** Vista original de LIVE, a la izquierda. */
+    private static View liveIcon;
     private static final String TAG = "gram_pill";
     private static final java.util.LinkedHashMap<TextureView, Bitmap> frames = new java.util.LinkedHashMap<>();
     private static String status = "sin intentar";
@@ -209,7 +221,7 @@ public final class GramGlassPill extends FrameLayout {
                 if (soften || !clips.containsKey(v)) fadeBottom(v, b, v.getHeight(), root);
             } else if (clips.remove(v) != null) v.setRenderEffect(null);
         }
-        status = "v7, videos: " + frames.size() + ", medios: " + media.size() + ", rellenos: " + clips.size() + ", comentarios: " + sheet;
+        status = "v9, videos: " + frames.size() + ", medios: " + media.size() + ", rellenos: " + clips.size() + ", comentarios: " + sheet;
     }
 
     /** Fotos: se dibujan en pequeño y se busca dónde termina la imagen. */
@@ -302,6 +314,7 @@ public final class GramGlassPill extends FrameLayout {
         c.edge.setFloatUniform("width", v.getWidth());
         c.edge.setFloatUniform("height", content);
         c.edge.setFloatUniform("band", BAND_DP * dp);
+        c.edge.setFloatUniform("span", SPAN_DP * dp);
         c.edge.setFloatUniform("radius", EDGE_DP * dp);
         c.edge.setInputShader("soft", c.source);
         // El difuminado sobre el video solo si deja franja; si no, solo se usa detrás de la barra
@@ -379,10 +392,11 @@ public final class GramGlassPill extends FrameLayout {
             if (len <= 1 || height <= 1) continue;
             if (below == null) below = new RuntimeShader(BELOW_AGSL);
             below.setFloatUniform("height", height);
-            below.setFloatUniform("len", len);
+            // Si el video llega a la barra no se oscureció arriba: la sombra empieza en la barra
+            below.setFloatUniform("band", reaches ? 0f : BAND_DP * root.getResources().getDisplayMetrics().density);
+            below.setFloatUniform("span", SPAN_DP * root.getResources().getDisplayMetrics().density);
             float feather = FEATHER_DP * root.getResources().getDisplayMetrics().density / v.getScaleY();
             below.setFloatUniform("feather", feather);
-            below.setFloatUniform("fold", reaches ? 1f : 0f);
             below.setInputShader("soft", c.source);
             belowPaint.setShader(below);
             canvas.save();
@@ -402,7 +416,7 @@ public final class GramGlassPill extends FrameLayout {
     }
 
     private static void findMedia(View v, int screen, ArrayList<View> out) {
-        if (!v.isShown() || v.getAlpha() == 0f || v instanceof GramGlassPill || v instanceof Fade) return;
+        if (!v.isShown() || v.getAlpha() == 0f || ours(v)) return;
         boolean video = v instanceof TextureView && ((TextureView) v).isAvailable();
         boolean photo = v instanceof ImageView && ((ImageView) v).getDrawable() != null
                 && v.getWidth() > screen * 0.7f && v.getHeight() > screen * 0.3f;
@@ -423,12 +437,12 @@ public final class GramGlassPill extends FrameLayout {
             shader.setFloatUniform("center", w / 2f, h / 2f);
             shader.setFloatUniform("size", w / 2f, h / 2f);
             shader.setFloatUniform("radius", r, r, r, r);
-            boolean frosted = mode == BOTTOM;
+            boolean frosted = mode == BOTTOM || mode == RAIL;
             shader.setFloatUniform("thickness", (frosted ? 11 : 9) * dp);
             shader.setFloatUniform("refract_index", 1.5f);
             shader.setFloatUniform("refract_intensity", frosted ? 0.75f : 0.48f);
             // Arriba: gram sin blur. Abajo: gris esmerilado como las referencias
-            float a = frosted ? 0.40f : 0.54f;
+            float a = mode == RAIL ? 0.30f : frosted ? 0.40f : 0.54f;
             float gray = (frosted ? 32f : 30f) / 255f * a;
             shader.setFloatUniform("foreground_color_premultiplied", gray, gray, gray, a);
             ColorMatrix saturation = new ColorMatrix();
@@ -447,7 +461,7 @@ public final class GramGlassPill extends FrameLayout {
             for (View v : media) {
                 if (!(frames.get(v) != null || v instanceof ImageView) || !v.getGlobalVisibleRect(other)) continue;
                 // La barra de abajo queda bajo el video: le basta con que haya relleno
-                if (Rect.intersects(pill, other) || (mode == BOTTOM && !sheet && clips.containsKey(v)))
+                if (Rect.intersects(pill, other) || ((mode == BOTTOM || mode == RAIL) && !sheet && clips.containsKey(v)))
                     return true;
             }
             return false;
@@ -476,7 +490,7 @@ public final class GramGlassPill extends FrameLayout {
                 canvas.restore();
             }
             canvas.restore();
-            if (mode == BOTTOM) drawMirrors(canvas, this);
+            if (mode == BOTTOM || mode == RAIL) drawMirrors(canvas, this);
         }
     }
 
@@ -492,32 +506,37 @@ public final class GramGlassPill extends FrameLayout {
             getLocationInWindow(me);
             for (int i = 0; i < n; i++) {
                 View v = targets.get(i);
-                if (mode <= BOTTOM && selected(v)) {
-                    paint.setColor(mode == BOTTOM ? 0x30FFFFFF : 0x40FFFFFF);
-                    float x = mode == BOTTOM ? 0 : 3 * dp, y = mode == BOTTOM ? 2.5f * dp : 3 * dp;
+                if (mode == BOTTOM && selected(v)) {
+                    paint.setColor(0x30FFFFFF);
+                    float x = 0, y = 2.5f * dp;
                     canvas.drawRoundRect(pad + i * cell + x, y, pad + (i + 1) * cell - x, getHeight() - y,
                             getHeight(), getHeight(), paint);
                 }
                 if (mode == TOP) {
-                    paint.setColor(selected(v) ? Color.WHITE : 0xCCFFFFFF);
+                    if (v == current(targets)) drawTitle(canvas, label(current(targets)));
+                } else if (mode == FOLLOW) {
+                    paint.setColor(Color.WHITE);
                     paint.setTextAlign(Paint.Align.CENTER);
-                    paint.setTextSize(14 * dp);
-                    paint.setFakeBoldText(selected(v));
-                    String text = label(v);
-                    float max = cell - 8 * dp;
-                    if (paint.measureText(text) > max) paint.setTextSize(14 * dp * max / paint.measureText(text));
-                    canvas.drawText(text, (i + 0.5f) * cell,
+                    paint.setTextSize(13 * dp);
+                    paint.setFakeBoldText(true);
+                    canvas.drawText(followText(v), getWidth() / 2f,
                             getHeight() / 2f - (paint.ascent() + paint.descent()) / 2, paint);
                 } else {
                     canvas.save();
-                    if (mode == BOTTOM) {
+                    if (mode == RAIL) {
+                        // Los iconos se quedan donde estaban: el toque llega al botón original
+                        v.getLocationInWindow(at);
+                        canvas.translate(at[0] - me[0], at[1] - me[1]);
+                    } else if (mode == BOTTOM) {
                         float k = Math.min(1f, Math.min(cell / v.getWidth(), getHeight() / (float) v.getHeight()));
                         canvas.translate(pad + (i + 0.5f) * cell - v.getWidth() * k / 2,
                                 (getHeight() - v.getHeight() * k) / 2);
                         canvas.scale(k, k);
                     } else {
-                        v.getLocationInWindow(at);
-                        canvas.translate(at[0] - me[0], at[1] - me[1]);
+                        // LIVE y lupa: el icono original centrado en su círculo
+                        float k = Math.min(1f, 30 * dp / Math.max(v.getWidth(), v.getHeight()));
+                        canvas.translate((getWidth() - v.getWidth() * k) / 2, (getHeight() - v.getHeight() * k) / 2);
+                        canvas.scale(k, k);
                     }
                     v.draw(canvas);
                     canvas.restore();
@@ -527,14 +546,44 @@ public final class GramGlassPill extends FrameLayout {
             postInvalidateDelayed(33);
         }
 
+        /** «Para ti» con la doble flecha, centrado en la píldora. */
+        private void drawTitle(Canvas canvas, String text) {
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(Color.WHITE);
+            paint.setTextAlign(Paint.Align.LEFT);
+            paint.setTextSize(15 * dp);
+            paint.setFakeBoldText(true);
+            float arrows = 9 * dp, gap = 9 * dp;
+            float x = (getWidth() - paint.measureText(text) - gap - arrows) / 2, cy = getHeight() / 2f;
+            canvas.drawText(text, x, cy - (paint.ascent() + paint.descent()) / 2, paint);
+            x += paint.measureText(text) + gap;
+            paint.setColor(0xB3FFFFFF);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(1.8f * dp);
+            paint.setStrokeCap(Paint.Cap.ROUND);
+            paint.setStrokeJoin(Paint.Join.ROUND);
+            Path p = new Path();
+            p.moveTo(x, cy - 2.5f * dp);
+            p.lineTo(x + arrows / 2, cy - 7 * dp);
+            p.lineTo(x + arrows, cy - 2.5f * dp);
+            p.moveTo(x, cy + 2.5f * dp);
+            p.lineTo(x + arrows / 2, cy + 7 * dp);
+            p.lineTo(x + arrows, cy + 2.5f * dp);
+            canvas.drawPath(p, paint);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setFakeBoldText(false);
+        }
+
         private long down;
 
         @Override public boolean onTouchEvent(MotionEvent e) {
-            if (targets.isEmpty()) return false;
+            if (targets.isEmpty() || mode == RAIL) return false;
             if (e.getAction() == MotionEvent.ACTION_DOWN) down = e.getEventTime();
             if (e.getAction() != MotionEvent.ACTION_UP) return true;
             if (mode == TOP && e.getEventTime() - down > 700) {
-                StringBuilder out = new StringBuilder("Video:\n");
+                StringBuilder out = new StringBuilder("Autor/lateral: " + social + "\n");
+                texts(getRootView(), getRootView(), out);
+                out.append("Video:\n");
                 report(getRootView(), out);
                 out.append("Grandes:\n");
                 large(getRootView(), getRootView(), out);
@@ -548,7 +597,9 @@ public final class GramGlassPill extends FrameLayout {
                 new android.app.AlertDialog.Builder(getContext()).setMessage(out).show();
                 return true;
             }
-            if (mode == SEARCH) {
+            if (mode == TOP) {
+                menu.open(targets, GramGlassPill.this);
+            } else if (mode == SEARCH || mode == LIVE || mode == FOLLOW) {
                 click(targets.get(0));
             } else {
                 float pad = mode == BOTTOM ? 3 * dp : 0;
@@ -556,6 +607,451 @@ public final class GramGlassPill extends FrameLayout {
                 click(targets.get(Math.max(0, Math.min(i, targets.size() - 1))));
             }
             return true;
+        }
+    }
+
+    /** Pestaña activa; si ninguna lo dice, la primera. */
+    private static View current(ArrayList<View> tabs) {
+        for (View v : tabs) if (selected(v)) return v;
+        return tabs.get(0);
+    }
+
+    private static boolean is(View v, String... names) {
+        String s = label(v).toLowerCase(java.util.Locale.ROOT);
+        for (String n : names) if (s.contains(n)) return true;
+        return false;
+    }
+
+    /** Todas las pestañas, también las que quedan fuera de la pantalla al deslizar la tira. */
+    private static void collectTabs(View v, ArrayList<View> out) {
+        if (v.getVisibility() != View.VISIBLE) return;
+        int before = out.size();
+        if (v instanceof ViewGroup)
+            for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++)
+                collectTabs(((ViewGroup) v).getChildAt(i), out);
+        if (before != out.size() || v.getWidth() == 0 || label(v).isEmpty() || label(v).matches("[0-9+]+")) return;
+        for (View o : out) if (label(o).equalsIgnoreCase(label(v))) return;
+        out.add(v);
+    }
+
+    /** Card gris sólida con las opciones. Ocupa la pantalla para cerrarse al tocar fuera. */
+    private static final class Menu extends View {
+        private final float dp = getResources().getDisplayMetrics().density;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final ArrayList<View> options = new ArrayList<>();
+        private final RectF card = new RectF();
+        private View anchor;
+        private int pressed = -1;
+
+        Menu(Context c) {
+            super(c);
+            setVisibility(GONE);
+            setElevation(24 * dp);
+            setOutlineProvider(null);
+            setFocusableInTouchMode(true);
+        }
+
+        void open(ArrayList<View> tabs, View under) {
+            options.clear();
+            options.addAll(tabs);
+            options.sort((a, b) -> rank(a) - rank(b));
+            anchor = under;
+            pressed = -1;
+            setVisibility(VISIBLE);
+            bringToFront();
+            requestFocus();
+            setAlpha(0f);
+            setScaleX(0.94f);
+            setScaleY(0.94f);
+            setPivotX(under.getX() + under.getWidth() / 2f);
+            setPivotY(under.getY() + under.getHeight());
+            animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(160).start();
+            invalidate();
+        }
+
+        void close() {
+            if (getVisibility() != VISIBLE) return;
+            animate().cancel();
+            setVisibility(GONE);
+            options.clear();
+        }
+
+        @Override public boolean onKeyPreIme(int code, KeyEvent e) {
+            if (code != KeyEvent.KEYCODE_BACK) return super.onKeyPreIme(code, e);
+            if (e.getAction() == KeyEvent.ACTION_UP) close();
+            return true;
+        }
+
+        private static int rank(View v) {
+            if (is(v, "para ti", "for you")) return 0;
+            if (is(v, "siguiendo", "following")) return 1;
+            return 2;
+        }
+
+        /** Separador entre los dos feeds principales y el resto. */
+        private int split() {
+            int n = 0;
+            for (View v : options) if (rank(v) < 2) n++;
+            return n < options.size() ? n : -1;
+        }
+
+        private float rowTop(int i) {
+            int s = split();
+            return card.top + 8 * dp + i * 46 * dp + (s >= 0 && i >= s ? 13 * dp : 0);
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            if (options.isEmpty()) return;
+            float w = 236 * dp, left = anchor.getX() + anchor.getWidth() / 2f - w / 2;
+            float top = anchor.getY() + anchor.getHeight() + 8 * dp;
+            float h = 16 * dp + options.size() * 46 * dp + (split() >= 0 ? 13 * dp : 0);
+            card.set(left, top, left + w, top + h);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(0xFF2C2C2E);
+            paint.setShadowLayer(18 * dp, 0, 6 * dp, 0x66000000);
+            canvas.drawRoundRect(card, 24 * dp, 24 * dp, paint);
+            paint.clearShadowLayer();
+            View now = current(options);
+            for (int i = 0; i < options.size(); i++) {
+                View v = options.get(i);
+                float y = rowTop(i), cy = y + 23 * dp;
+                if (v == now || i == pressed) {
+                    paint.setColor(i == pressed ? 0xFF48484A : 0xFF3A3A3C);
+                    canvas.drawRoundRect(left + 8 * dp, y, left + w - 8 * dp, y + 46 * dp, 16 * dp, 16 * dp, paint);
+                }
+                icon(canvas, v, left + 34 * dp, cy);
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(Color.WHITE);
+                paint.setTextAlign(Paint.Align.LEFT);
+                paint.setTextSize(15 * dp);
+                paint.setFakeBoldText(true);
+                canvas.drawText(label(v), left + 58 * dp, cy - (paint.ascent() + paint.descent()) / 2, paint);
+                paint.setFakeBoldText(false);
+                if (v == now) {
+                    Path check = new Path();
+                    float x = left + w - 34 * dp;
+                    check.moveTo(x, cy);
+                    check.lineTo(x + 4 * dp, cy + 4 * dp);
+                    check.lineTo(x + 12 * dp, cy - 5 * dp);
+                    stroke();
+                    canvas.drawPath(check, paint);
+                }
+            }
+            if (split() >= 0) {
+                float y = rowTop(split()) - 6.5f * dp;
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(0x33FFFFFF);
+                canvas.drawRect(left + 20 * dp, y, left + w - 20 * dp, y + dp, paint);
+            }
+        }
+
+        private void stroke() {
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(1.8f * dp);
+            paint.setStrokeCap(Paint.Cap.ROUND);
+            paint.setStrokeJoin(Paint.Join.ROUND);
+            paint.setColor(Color.WHITE);
+        }
+
+        /** Iconos de línea en una caja de 20 x 20 dp. */
+        private void icon(Canvas canvas, View v, float cx, float cy) {
+            Path p = new Path();
+            if (is(v, "para ti", "for you")) { // persona
+                p.addCircle(0, -4, 4, Path.Direction.CW);
+                p.addRoundRect(-7, 3, 7, 9, 3, 3, Path.Direction.CW);
+            } else if (is(v, "siguiendo", "following", "amigos", "friends")) { // dos personas
+                p.addCircle(-3, -4, 3.5f, Path.Direction.CW);
+                p.addRoundRect(-9, 3, 3, 9, 3, 3, Path.Direction.CW);
+                p.addCircle(6, -3, 2.5f, Path.Direction.CW);
+                p.moveTo(6, 3);
+                p.quadTo(10, 3, 10, 8);
+            } else if (is(v, "explor")) { // brújula
+                p.addCircle(0, 0, 9, Path.Direction.CW);
+                p.moveTo(4, -4); p.lineTo(1.5f, 1.5f); p.lineTo(-4, 4); p.lineTo(-1.5f, -1.5f); p.close();
+            } else if (is(v, "tienda", "shop")) { // bolsa
+                p.addRoundRect(-8, -4, 8, 9, 2, 2, Path.Direction.CW);
+                p.moveTo(-4, -4); p.cubicTo(-4, -11, 4, -11, 4, -4);
+            } else if (is(v, "live", "directo")) { // tele
+                p.addRoundRect(-9, -5, 9, 8, 3, 3, Path.Direction.CW);
+                p.moveTo(-4, -9); p.lineTo(0, -5); p.lineTo(4, -9);
+            } else if (is(v, "stem", "cien")) { // matraz
+                p.moveTo(-3, -9); p.lineTo(3, -9);
+                p.moveTo(-2, -9); p.lineTo(-2, -3); p.lineTo(-7, 8); p.lineTo(7, 8); p.lineTo(2, -3); p.lineTo(2, -9);
+            } else { // lugar u otras
+                p.moveTo(0, 9); p.cubicTo(-10, -1, -7, -9, 0, -9); p.cubicTo(7, -9, 10, -1, 0, 9);
+                p.addCircle(0, -2, 2.5f, Path.Direction.CW);
+            }
+            stroke();
+            canvas.save();
+            canvas.translate(cx, cy);
+            canvas.scale(dp, dp);
+            paint.setStrokeWidth(1.7f);
+            canvas.drawPath(p, paint);
+            canvas.restore();
+        }
+
+        @Override public boolean onTouchEvent(MotionEvent e) {
+            int hit = -1;
+            if (card.contains(e.getX(), e.getY()))
+                for (int i = 0; i < options.size(); i++)
+                    if (e.getY() >= rowTop(i) && e.getY() < rowTop(i) + 46 * dp) hit = i;
+            if (e.getAction() == MotionEvent.ACTION_UP) {
+                View chosen = hit >= 0 ? options.get(hit) : null;
+                if (chosen != null) {
+                    close();
+                    click(chosen);
+                } else if (!card.contains(e.getX(), e.getY())) close();
+                pressed = -1;
+            } else pressed = e.getAction() == MotionEvent.ACTION_CANCEL ? -1 : hit;
+            invalidate();
+            return true;
+        }
+    }
+
+    private static Menu menu;
+
+    private static String followText(View v) {
+        String s = label(v).toLowerCase(java.util.Locale.ROOT);
+        return s.contains("follow") ? "Follow" : "Seguir";
+    }
+
+    // ---------- autor abajo a la izquierda y píldora lateral ----------
+
+    private static GramGlassPill rail, follow;
+    private static Author author;
+    private static View railAnchor, nameAnchor;
+    private static int railY, nameY;
+    private static String social = "sin intentar";
+
+    private static final String LIKE = "(?s).*(me gusta|\\blikes?\\b).*";
+    private static final String SHARE = "(?s).*(compartir|\\bshare).*";
+    private static final String ACTION = "(?s).*(me gusta|\\blikes?\\b|comentar|\\bcomments?\\b|favorit|compartir|\\bshare).*";
+
+    /** Avatar redondo y nombre, como el bloque del canal de la referencia. */
+    private static final class Author extends View {
+        private final float dp = getResources().getDisplayMetrics().density;
+        private View face, name;
+
+        Author(Context c) {
+            super(c);
+            setVisibility(GONE);
+            setElevation(8 * dp);
+            setOutlineProvider(null);
+        }
+
+        void set(View newFace, View newName) {
+            if (face != null && face != newFace) face.setAlpha(1f);
+            if (name != null && name != newName) name.setAlpha(1f);
+            face = newFace;
+            name = newName;
+            if (name != null) name.setAlpha(0f);
+            setVisibility(name == null ? GONE : VISIBLE);
+            invalidate();
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            if (face == null || name == null) return;
+            float size = 40 * dp;
+            canvas.save();
+            Path circle = new Path();
+            circle.addCircle(size / 2, size / 2, size / 2, Path.Direction.CW);
+            canvas.clipPath(circle);
+            float k = size / Math.max(1, Math.min(face.getWidth(), face.getHeight()));
+            canvas.translate((size - face.getWidth() * k) / 2, (size - face.getHeight() * k) / 2);
+            canvas.scale(k, k);
+            face.draw(canvas);
+            canvas.restore();
+            canvas.save();
+            canvas.translate(48 * dp, (getHeight() - name.getHeight()) / 2f);
+            name.draw(canvas);
+            canvas.restore();
+            postInvalidateDelayed(100);
+        }
+
+        @Override public boolean onTouchEvent(MotionEvent e) {
+            if (face == null || name == null) return false;
+            if (e.getAction() == MotionEvent.ACTION_UP) click(e.getX() < 44 * dp ? face : name);
+            return true;
+        }
+    }
+
+    private static boolean ours(View v) {
+        return v instanceof GramGlassPill || v instanceof Fade || v instanceof Menu || v instanceof Author;
+    }
+
+    private static void walk(View v, ArrayList<View> out) {
+        if (v.getVisibility() != View.VISIBLE || ours(v)) return;
+        out.add(v);
+        if (v instanceof ViewGroup)
+            for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++)
+                walk(((ViewGroup) v).getChildAt(i), out);
+    }
+
+    /** Descripciones de la vista y de todo lo que contiene. */
+    private static String about(View v) {
+        ArrayList<View> all = new ArrayList<>();
+        walk(v, all);
+        StringBuilder out = new StringBuilder();
+        for (View x : all)
+            if (x.getContentDescription() != null) out.append(x.getContentDescription()).append(' ');
+        return out.toString().toLowerCase(java.util.Locale.ROOT);
+    }
+
+    /** TikTok puede ocultar su interfaz bajando la opacidad de un contenedor. */
+    private static boolean faded(View v) {
+        for (ViewParent p = v.getParent(); p instanceof View; p = p.getParent())
+            // La opacidad 0 que ponemos nosotros no cuenta: si no, parpadearía
+            if (((View) p).getAlpha() < 0.5f && p != authorItem && (rail == null || !rail.targets.contains(p)))
+                return true;
+        return false;
+    }
+
+    /** La coincidencia más visible: la de la página actual mientras se desliza. */
+    private static ArrayList<View> rightSide(ArrayList<View> all, View root, String regex) {
+        ArrayList<View> out = new ArrayList<>();
+        int[] at = new int[2];
+        for (View v : all) {
+            CharSequence d = v.getContentDescription();
+            if (d == null || !d.toString().toLowerCase(java.util.Locale.ROOT).matches(regex)) continue;
+            v.getLocationInWindow(at);
+            if (at[0] + v.getWidth() / 2 > root.getWidth() * 0.75f && at[1] > root.getHeight() / 5
+                    && area(v) > 0 && !faded(v)) out.add(v);
+        }
+        out.sort((a, b) -> area(b) - area(a));
+        return out;
+    }
+
+    private static void updateSocial(ViewGroup root, boolean active) {
+        float d = root.getResources().getDisplayMetrics().density;
+        ArrayList<View> actions = new ArrayList<>(), cells = new ArrayList<>(), follows = new ArrayList<>();
+        ArrayList<View> all = new ArrayList<>();
+        if (active) walk(root, all);
+        ViewGroup column = null;
+        ArrayList<View> likes = rightSide(all, root, LIKE);
+        if (!likes.isEmpty())
+            for (View share : rightSide(all, root, SHARE)) {
+                ViewGroup c = common(likes.get(0), share);
+                if (c != null && c.getWidth() < root.getWidth() * 0.4f) {
+                    column = c;
+                    break;
+                }
+            }
+        if (column != null)
+            for (int i = 0; i < column.getChildCount(); i++) {
+                View child = column.getChildAt(i);
+                if (child.getVisibility() == View.VISIBLE && child.getHeight() > 0) cells.add(child);
+            }
+        sortBy(cells, 1);
+        View item = null;
+        for (int i = 0; i < cells.size(); i++) {
+            if (about(cells.get(i)).matches(ACTION)) actions.add(cells.get(i));
+            else if (actions.isEmpty() && cells.get(i).getHeight() > 30 * d) item = cells.get(i);
+        }
+        if (actions.size() < 3) actions.clear();
+
+        int[] at = new int[2], base = new int[2];
+        root.getLocationInWindow(base);
+        railAnchor = null;
+        if (!actions.isEmpty()) {
+            View first = actions.get(0), last = actions.get(actions.size() - 1);
+            first.getLocationInWindow(at);
+            int top = at[1] - (int) (6 * d), center = at[0] + first.getWidth() / 2;
+            last.getLocationInWindow(at);
+            int w = (int) (54 * d);
+            setBounds(rail, center - base[0] - w / 2, top - base[1], w, at[1] + last.getHeight() - top + (int) (6 * d));
+            railAnchor = first;
+            first.getLocationInWindow(at);
+            railY = at[1];
+        }
+        rail.setTranslationY(0);
+        rail.show(actions);
+
+        // Autor: hace falta la foto de la columna y un nombre que coincida con su descripción
+        View face = null, name = null, button = null;
+        if (item != null && !actions.isEmpty()) {
+            String info = about(item);
+            ArrayList<View> inside = new ArrayList<>();
+            walk(item, inside);
+            for (View v : inside) {
+                boolean square = v.getWidth() > 28 * d && Math.abs(v.getWidth() - v.getHeight()) < 4 * d;
+                if (square && v instanceof ImageView && (face == null || v.getWidth() > face.getWidth())) face = v;
+                String t = label(v).toLowerCase(java.util.Locale.ROOT);
+                if ((t.startsWith("seguir") || t.startsWith("follow")) && v.getWidth() < item.getWidth() * 0.7f)
+                    button = v;
+            }
+            for (View v : all) {
+                if (!(v instanceof TextView) || area(v) == 0 || faded(v)) continue;
+                v.getLocationInWindow(at);
+                if (at[0] > root.getWidth() / 2 || at[1] < root.getHeight() * 0.45f) continue;
+                String t = label(v).split("[·\n]")[0].trim().toLowerCase(java.util.Locale.ROOT);
+                if (t.length() > 1 && t.length() < 40 && info.contains(t)) {
+                    name = v;
+                    break;
+                }
+            }
+        }
+        social = "columna " + (column != null) + ", acciones " + actions.size() + ", foto " + (face != null)
+                + ", nombre " + (name != null) + ", seguir " + (button != null);
+
+        ArrayList<View> hidden = follows;
+        nameAnchor = null;
+        if (face != null && name != null) {
+            TextView text = (TextView) name;
+            int textWidth = text.getLayout() == null ? name.getWidth()
+                    : (int) text.getLayout().getLineWidth(0) + text.getCompoundPaddingLeft() + text.getCompoundPaddingRight();
+            name.getLocationInWindow(at);
+            nameAnchor = name;
+            nameY = at[1];
+            // Un poco más arriba para que la foto no pise la descripción
+            int cy = at[1] - base[1] + name.getHeight() / 2 - (int) (10 * d);
+            int left = (int) (12 * d), width = (int) (48 * d) + textWidth;
+            setBounds(author, left, cy - (int) (20 * d), width, (int) (40 * d));
+            item.setAlpha(0f);
+            if (authorItem != null && authorItem != item) authorItem.setAlpha(1f);
+            authorItem = item;
+            author.set(face, name);
+            if (button != null) {
+                setBounds(follow, left + width + (int) (10 * d), cy - (int) (15 * d), (int) (68 * d), (int) (30 * d));
+                hidden.add(button);
+            }
+        } else {
+            if (authorItem != null) authorItem.setAlpha(1f);
+            authorItem = null;
+            author.set(null, null);
+        }
+        author.setTranslationY(0);
+        follow.setTranslationY(0);
+        follow.show(hidden);
+    }
+
+    private static View authorItem;
+
+    /** Sigue al video mientras se desliza. */
+    private static void followScroll() {
+        int[] at = new int[2];
+        if (railAnchor != null) {
+            railAnchor.getLocationInWindow(at);
+            rail.setTranslationY(at[1] - railY);
+        }
+        if (nameAnchor != null) {
+            nameAnchor.getLocationInWindow(at);
+            author.setTranslationY(at[1] - nameY);
+            follow.setTranslationY(at[1] - nameY);
+        }
+    }
+
+    /** Diagnóstico: textos y descripciones de la mitad inferior. */
+    private static void texts(View root, View window, StringBuilder out) {
+        ArrayList<View> all = new ArrayList<>();
+        walk(root, all);
+        int[] at = new int[2];
+        for (View v : all) {
+            v.getLocationInWindow(at);
+            if (label(v).isEmpty() && v.getContentDescription() == null) continue;
+            if (at[1] < window.getHeight() * 0.3f || area(v) == 0 || out.length() > 5000) continue;
+            out.append(v.getClass().getSimpleName()).append(' ').append(at[0]).append(',').append(at[1])
+               .append(' ').append(v.getWidth()).append('x').append(v.getHeight()).append(" t='")
+               .append(label(v)).append("' d='").append(v.getContentDescription()).append("'\n");
         }
     }
 
@@ -657,18 +1153,6 @@ public final class GramGlassPill extends FrameLayout {
         return null;
     }
 
-    private static void collect(View v, ArrayList<View> out) {
-        if (!v.isShown()) return;
-        if (v instanceof ViewGroup) {
-            int before = out.size();
-            for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++)
-                collect(((ViewGroup) v).getChildAt(i), out);
-            if (before == out.size() && !label(v).isEmpty() && area(v) > 0) out.add(v);
-        } else if (area(v) > 0 && !label(v).isEmpty() && !label(v).matches("[0-9+]+")) {
-            out.add(v);
-        }
-    }
-
     private static boolean clickDeep(View v) {
         if (v.isClickable() && v.performClick()) return true;
         if (v instanceof ViewGroup)
@@ -692,13 +1176,16 @@ public final class GramGlassPill extends FrameLayout {
     }
 
     private static void update(ViewGroup root, GramGlassPill top, GramGlassPill bottom,
-            GramGlassPill search) {
+            GramGlassPill search, GramGlassPill live) {
         float d = root.getResources().getDisplayMetrics().density;
         if (searchOpen(root, root.getHeight())) {
             ArrayList<View> none = new ArrayList<>();
             top.show(none);
             bottom.show(none);
             search.show(none);
+            live.show(none);
+            menu.close();
+            updateSocial(root, false);
             sheet = true;
             clearEffects();
             media.clear();
@@ -706,11 +1193,10 @@ public final class GramGlassPill extends FrameLayout {
         }
         ArrayList<View> tabs = new ArrayList<>();
         ViewGroup strip = common(find(root, true, "Para ti", "For You"), find(root, true, "Siguiendo", "Following"));
-        if (strip != null) collect(strip, tabs);
+        if (strip != null) collectTabs(strip, tabs);
         sortBy(tabs, 0);
-        if (tabs.size() < 2 || tabs.size() > 7) tabs.clear();
+        if (tabs.size() < 2 || tabs.size() > 10) tabs.clear();
         else strip.setAlpha(0f);
-        top.show(tabs);
 
         ArrayList<View> cells = new ArrayList<>();
         ViewGroup bar = common(find(root, false, "Inicio", "Home"), find(root, false, "Perfil", "Profile"));
@@ -755,19 +1241,40 @@ public final class GramGlassPill extends FrameLayout {
                 if (v.getBackground() != null) v.getBackground().mutate().setAlpha(0);
 
         View lupa = find(root, true, "Buscar", "Search");
-        ArrayList<View> found = new ArrayList<>();
+        ArrayList<View> found = new ArrayList<>(), lives = new ArrayList<>();
+        int size = (int) (44 * d), side = (int) (14 * d), y = (int) (30 * d);
         if (lupa != null && !tabs.isEmpty() && !(lupa instanceof TextView && ((TextView) lupa).length() > 0) && lupa.getWidth() < 90 * d) {
             found.add(lupa);
-            place(search, lupa, root, (int) (44 * d), (int) (44 * d));
+            int[] at = new int[2], base = new int[2];
+            lupa.getLocationInWindow(at);
+            root.getLocationInWindow(base);
+            y = at[1] - base[1] + (lupa.getHeight() - size) / 2;
         }
+        if (!tabs.isEmpty()) {
+            liveIcon = null;
+            hideLeftEdge(root, root.getWidth(), y, y + size);
+            // Si LIVE es una pestaña más de la tira, su botón sale de ahí
+            for (java.util.Iterator<View> it = tabs.iterator(); it.hasNext(); ) {
+                View tab = it.next();
+                if (!label(tab).equalsIgnoreCase("LIVE")) continue;
+                if (liveIcon == null) liveIcon = tab;
+                it.remove();
+            }
+            if (liveIcon != null) lives.add(liveIcon);
+        }
+        setBounds(live, side, y, size, size);
+        setBounds(search, root.getWidth() - side - size, y, size, size);
+        live.show(lives);
         search.show(found);
-
-        if (!found.isEmpty()) {
-            FrameLayout.LayoutParams s = (FrameLayout.LayoutParams) search.getLayoutParams();
-            int side = root.getWidth() - s.leftMargin - s.width;
-            setBounds(top, side, s.topMargin, s.leftMargin - (int) (8 * d) - side, s.height);
-            hideLeftEdge(root, root.getWidth(), s.topMargin, s.topMargin + s.height);
-        }
+        if (!tabs.isEmpty()) {
+            Paint text = new Paint();
+            text.setTextSize(15 * d);
+            text.setFakeBoldText(true);
+            int w = Math.max((int) (140 * d), (int) (text.measureText(label(current(tabs))) + 62 * d));
+            setBounds(top, (root.getWidth() - w) / 2, y, w, size);
+        } else menu.close();
+        top.show(tabs);
+        updateSocial(root, !sheet && !cells.isEmpty());
     }
 
     /** El icono de LIVE asomaba por la izquierda de la píldora. */
@@ -780,8 +1287,10 @@ public final class GramGlassPill extends FrameLayout {
         }
         Rect r = new Rect();
         if (v.getGlobalVisibleRect(r) && r.right <= screen * 0.1f && r.centerY() > from && r.centerY() < to
-                && v.getHeight() < (to - from) * 1.5f)
+                && v.getHeight() < (to - from) * 1.5f) {
             v.setAlpha(0f);
+            if (liveIcon == null || r.width() * r.height() > area(liveIcon)) liveIcon = v;
+        }
     }
 
     /** La búsqueda tiene un campo de texto arriba; puede abrirse encima del inicio. */
@@ -847,7 +1356,7 @@ public final class GramGlassPill extends FrameLayout {
         if (root.findViewWithTag(TAG) != null) return;
         float d = root.getResources().getDisplayMetrics().density;
         GramGlassPill top = new GramGlassPill(activity, TOP), bottom = new GramGlassPill(activity, BOTTOM),
-                search = new GramGlassPill(activity, SEARCH);
+                search = new GramGlassPill(activity, SEARCH), live = new GramGlassPill(activity, LIVE);
         top.setTag(TAG);
         FrameLayout.LayoutParams t = new FrameLayout.LayoutParams(-1, (int) (44 * d), Gravity.TOP);
         t.setMargins((int) (10 * d), (int) (30 * d), (int) (58 * d), 0);
@@ -856,10 +1365,20 @@ public final class GramGlassPill extends FrameLayout {
         b.setMargins((int) (18 * d), 0, (int) (18 * d), (int) (18 * d));
         root.addView(bottom, b);
         root.addView(search, new FrameLayout.LayoutParams((int) (44 * d), (int) (44 * d), Gravity.TOP | Gravity.LEFT));
+        root.addView(live, new FrameLayout.LayoutParams((int) (44 * d), (int) (44 * d), Gravity.TOP | Gravity.LEFT));
+        rail = new GramGlassPill(activity, RAIL);
+        follow = new GramGlassPill(activity, FOLLOW);
+        author = new Author(activity);
+        root.addView(rail, new FrameLayout.LayoutParams(1, 1, Gravity.TOP | Gravity.LEFT));
+        root.addView(follow, new FrameLayout.LayoutParams(1, 1, Gravity.TOP | Gravity.LEFT));
+        root.addView(author, new FrameLayout.LayoutParams(1, 1, Gravity.TOP | Gravity.LEFT));
+        menu = new Menu(activity);
+        root.addView(menu, new FrameLayout.LayoutParams(-1, -1));
         final Fade fade = new Fade(activity);
         root.addView(fade, 1, new FrameLayout.LayoutParams(-1, -1));
         final long[] last = new long[1];
         root.getViewTreeObserver().addOnPreDrawListener(() -> {
+            followScroll();
             long now = 0;
             int[] at = new int[2];
             for (View m : media) {
@@ -872,12 +1391,15 @@ public final class GramGlassPill extends FrameLayout {
                 top.glass.invalidate();
                 bottom.glass.invalidate();
                 search.glass.invalidate();
+                live.glass.invalidate();
+                rail.glass.invalidate();
+                follow.glass.invalidate();
             }
             return true;
         });
         root.post(new Runnable() {
             @Override public void run() {
-                update(root, top, bottom, search);
+                update(root, top, bottom, search, live);
                 root.postDelayed(this, 250);
             }
         });
