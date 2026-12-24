@@ -1,3 +1,9 @@
+## [1.0.0-dev.25](https://github.com/mck27164-design/TikTok-Por/compare/v1.0.0-dev.24...v1.0.0-dev.25) (2026-12-24)
+
+### 🔧 Improvements
+
+* menos trabajo en segundo plano y por fotograma, fix de memoria ([13d845f](https://github.com/mck27164-design/TikTok-Por/commit/13d845fac1f0122c0adb162bd8c139fbb290f9eb))
+
 ## [1.0.0-dev.24](https://github.com/mck27164-design/TikTok-Por/compare/v1.0.0-dev.23...v1.0.0-dev.24) (2026-12-24)
 
 ### 🔧 Improvements
