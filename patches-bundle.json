@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-24T23:36:01",
-  "description": "## [1.0.0-dev.28](https://github.com/mck27164-design/TikTok-Por/compare/v1.0.0-dev.27...v1.0.0-dev.28) (2026-12-24)\n\n### 🐛 Bug Fixes\n\n* publicar v21 ([dd02c4d](https://github.com/mck27164-design/TikTok-Por/commit/dd02c4da7ae53456081051cb3d0c1e326aa2fb72))",
-  "download_url": "https://github.com/mck27164-design/TikTok-Por/releases/download/v1.0.0-dev.28/patches-1.0.0-dev.28.mpp",
+  "created_at": "2026-12-24T23:56:37",
+  "description": "## [1.0.0-dev.29](https://github.com/mck27164-design/TikTok-Por/compare/v1.0.0-dev.28...v1.0.0-dev.29) (2026-12-24)\n\n### 🐛 Bug Fixes\n\n* barra y busqueda por identificadores ([2662038](https://github.com/mck27164-design/TikTok-Por/commit/2662038f038be93465e71610f3a1af9d7374ef79))",
+  "download_url": "https://github.com/mck27164-design/TikTok-Por/releases/download/v1.0.0-dev.29/patches-1.0.0-dev.29.mpp",
   "signature_download_url": "",
-  "version": "1.0.0-dev.28"
+  "version": "1.0.0-dev.29"
 }
