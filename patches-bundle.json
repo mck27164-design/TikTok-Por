@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-24T01:24:28",
-  "description": "## [1.0.0-dev.3](https://github.com/mck27164-design/TikTok-Por/compare/v1.0.0-dev.2...v1.0.0-dev.3) (2026-12-24)\n\n### 🐛 Bug Fixes\n\n* rediseno glass ([f658db8](https://github.com/mck27164-design/TikTok-Por/commit/f658db889f9fcafd8eba6484f6f646eb92731eef))",
-  "download_url": "https://github.com/mck27164-design/TikTok-Por/releases/download/v1.0.0-dev.3/patches-1.0.0-dev.3.mpp",
+  "created_at": "2026-12-24T01:41:33",
+  "description": "## [1.0.0-dev.4](https://github.com/mck27164-design/TikTok-Por/compare/v1.0.0-dev.3...v1.0.0-dev.4) (2026-12-24)\n\n### 🐛 Bug Fixes\n\n* rediseno glass ([39671f8](https://github.com/mck27164-design/TikTok-Por/commit/39671f8a0ff097d400e27a3d5b22c9ce5e7ecde2))",
+  "download_url": "https://github.com/mck27164-design/TikTok-Por/releases/download/v1.0.0-dev.4/patches-1.0.0-dev.4.mpp",
   "signature_download_url": "",
-  "version": "1.0.0-dev.3"
+  "version": "1.0.0-dev.4"
 }
