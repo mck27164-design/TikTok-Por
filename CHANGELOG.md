@@ -1,3 +1,9 @@
+## [1.0.0-dev.21](https://github.com/mck27164-design/TikTok-Por/compare/v1.0.0-dev.20...v1.0.0-dev.21) (2026-12-24)
+
+### 🐛 Bug Fixes
+
+* autor, pildora lateral, boton LIVE e iconos y texto mas grandes ([8d29cd7](https://github.com/mck27164-design/TikTok-Por/commit/8d29cd718bc671ec3ccd1a06c4d73a97d1d65304))
+
 ## [1.0.0-dev.20](https://github.com/mck27164-design/TikTok-Por/compare/v1.0.0-dev.19...v1.0.0-dev.20) (2026-12-24)
 
 ### ✨ New Features
