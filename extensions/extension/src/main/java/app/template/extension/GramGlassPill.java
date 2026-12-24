@@ -11,41 +11,68 @@ import android.widget.*;
 
 /** Píldora superior con liquid glass (preset gram). Requiere Android 13+. */
 public final class GramGlassPill extends FrameLayout {
+    // liquid_glass_shader.agsl original + borde
     private static final String AGSL =
-        "uniform shader content; uniform float2 size; uniform float density; uniform float sat; uniform float gray; uniform float amount;\n" +
-        "float sdf(float2 p, float2 b, float r){ float2 q=abs(p)-b+r;\n" +
-        "  return length(max(q,0.0))+min(max(q.x,q.y),0.0)-r; }\n" +
-        "half4 main(float2 xy){\n" +
-        "  float2 b=size/(2.0*density); float2 p=xy/density-b; float r=min(b.x,b.y);\n" +
-        "  float g=sdf(p,b,r); float2 off=float2(0.0);\n" +
-        "  const float m=11.0; const float e=0.5;\n" +
-        "  if(g<0.0 && -g<m){\n" +
-        "    float d=-g;\n" +
-        "    float2 gr=float2(sdf(p+float2(e,0),b,r)-sdf(p-float2(e,0),b,r),\n" +
-        "                     sdf(p+float2(0,e),b,r)-sdf(p-float2(0,e),b,r))/(2.0*e);\n" +
-        "    float k=max(m-d,0.0)/m;\n" +
-        "    float3 n=normalize(float3(gr*k, sqrt(max(0.0,1.0-k*k))));\n" +
-        "    float eta=1.0/1.5; float l=1.0-eta*eta*(1.0-n.z*n.z);\n" +
-        "    float i=-eta*n.z+sqrt(l);\n" +
-        "    float3 t=float3(-i*n.xy, -eta-i*n.z);\n" +
-        "    float h=sqrt(max(0.0,d*(2.0*m-d)));\n" +
-        "    float j=(h+8.0*m)/max(-t.z,0.001);\n" +
-        "    off=clamp(t.xy*j*0.75*smoothstep(0.0,1.8,d), -36.0, 36.0);\n" +
+        "uniform shader img;\n" +
+        "\n" +
+        "uniform float density;\n" +
+        "uniform float2 center;\n" +
+        "uniform float2 size;\n" +
+        "uniform float4 radius;\n" +
+        "uniform float thickness;\n" +
+        "uniform float refract_index;\n" +
+        "uniform float refract_intensity;\n" +
+        "uniform float4 foreground_color_premultiplied;\n" +
+        "\n" +
+        "half sdfRect(half2 p, half4 r) {\n" +
+        "  r.xy = (p.x > 0.0) ? r.xy : r.zw;\n" +
+        "  r.x  = (p.y > 0.0) ? r.x  : r.y;\n" +
+        "  half2 q = abs(p) - size + r.x;\n" +
+        "  return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r.x;\n" +
+        "}\n" +
+        "\n" +
+        "half4 srcOver(half4 src, half4 dst) {\n" +
+        "    half3 outRGB = (src.rgb + dst.rgb * (1.0 - src.a));\n" +
+        "    float outA = src.a + (1.0 - src.a) * dst.a;\n" +
+        "    return half4(outRGB, outA);\n" +
+        "}\n" +
+        "\n" +
+        "half4 main(in float2 fragCoord) {\n" +
+        "  half2 p = fragCoord - center;\n" +
+        "  half sd = sdfRect(p, radius);\n" +
+        "  half2 uv = fragCoord;\n" +
+        "  if (sd < 0.0) {\n" +
+        "    half sdX = sdfRect(p + half2(1.0, 0.0), radius);\n" +
+        "    half sdY = sdfRect(p + half2(0.0, 1.0), radius);\n" +
+        "\n" +
+        "    half n_cos = max(thickness + sd, 0.0) / thickness;\n" +
+        "    half n_cos2 = n_cos * n_cos;\n" +
+        "    half n_sin = sqrt(1.0 - n_cos2);\n" +
+        "    half3 normal = normalize(half3((sdX - sd) * n_cos, (sdY - sd) * n_cos, n_sin));\n" +
+        "\n" +
+        "    half3 refract_vec = refract(half3(0.0, 0.0, -1.0), normal, 1.0 / refract_index);\n" +
+        "    half h = sd < -thickness ? thickness : sqrt(sd * (-2.0 * thickness - sd));\n" +
+        "    half refract_length = (h + 8.0 * thickness) / -refract_vec.z;\n" +
+        "\n" +
+        "    uv += refract_vec.xy * refract_length * refract_intensity;\n" +
         "  }\n" +
-        "  half4 s=content.eval(xy+off*density); if(s.a<0.99) return s;\n" +
-        "  half3 c=s.rgb;\n" +
-        "  half l2=dot(c,half3(0.2126,0.7152,0.0722));\n" +
-        "  c=mix(half3(l2),c,sat); c*=1.04; c=(c-0.5)*1.05+0.5;\n" +
-        "  c=mix(clamp(c,0.0,1.0), half3(gray), amount);\n" +
-        "  float edge=1.0-smoothstep(0.0,1.6,-g);\n" +
-        "  c+=edge*(0.085+0.10*abs(p.y)/b.y);\n" +
-        "  return half4(c,1.0);\n" +
-        "}";
+        "\n" +
+        "  half4 c = srcOver(half4(foreground_color_premultiplied), img.eval(uv));\n" +
+        "  if (sd < 0.0) {\n" +
+        "    float edge = 1.0 - smoothstep(0.0, 1.6, -sd / density);\n" +
+        "    c.rgb += edge * (0.085 + 0.10 * abs(p.y) / size.y) * c.a;\n" +
+        "  }\n" +
+        "  return c;\n" +
+        "}\n";
 
     private static final int TOP = 0, BOTTOM = 1, RAIL = 2, SEARCH = 3;
     private static final String TAG = "gram_pill";
     private static final java.util.LinkedHashMap<TextureView, Bitmap> frames = new java.util.LinkedHashMap<>();
     private static String status = "sin intentar";
+    /** Videos y fotos grandes en pantalla, en orden de dibujo. */
+    private static final ArrayList<View> media = new ArrayList<>();
+    private static float fadeTop = -1; // y en ventana donde acaba el medio; -1 = sin degradado
+    private static int fadeColor = Color.BLACK;
 
     private final float dp = getResources().getDisplayMetrics().density;
     private final RuntimeShader shader = new RuntimeShader(AGSL);
@@ -72,12 +99,14 @@ public final class GramGlassPill extends FrameLayout {
         setVisibility(View.GONE);
     }
 
-    /** Copia cada video que esté en pantalla (dos mientras se desliza). */
+    /** Copia cada video y anota las fotos que estén en pantalla. */
     private static void capture(View root) {
-        ArrayList<TextureView> videos = new ArrayList<>();
-        findVideos(root, videos);
-        frames.keySet().retainAll(videos);
-        for (TextureView v : videos) {
+        media.clear();
+        findMedia(root, root.getWidth(), media);
+        frames.keySet().retainAll(media);
+        for (View m : media) {
+            if (!(m instanceof TextureView)) continue;
+            TextureView v = (TextureView) m;
             int w = Math.max(1, v.getWidth() / 3), h = Math.max(1, v.getHeight() / 3);
             Bitmap b = frames.get(v);
             if (b == null || b.getWidth() != w || b.getHeight() != h) {
@@ -86,15 +115,73 @@ public final class GramGlassPill extends FrameLayout {
             }
             v.getBitmap(b);
         }
-        status = "videos copiados: " + frames.size();
+        status = "videos: " + frames.size() + ", medios: " + media.size();
+        updateFade(root);
     }
 
-    private static void findVideos(View v, ArrayList<TextureView> out) {
-        if (!v.isShown() || v.getAlpha() == 0f || v instanceof GramGlassPill) return;
-        if (v instanceof TextureView && ((TextureView) v).isAvailable() && area(v) > 0) out.add((TextureView) v);
+    private static void findMedia(View v, int screen, ArrayList<View> out) {
+        if (!v.isShown() || v.getAlpha() == 0f || v instanceof GramGlassPill || v instanceof Fade) return;
+        boolean video = v instanceof TextureView && ((TextureView) v).isAvailable();
+        boolean photo = v instanceof ImageView && ((ImageView) v).getDrawable() != null
+                && v.getWidth() > screen * 0.7f && v.getHeight() > screen * 0.3f;
+        if ((video || photo) && area(v) > 0) out.add(v);
         if (v instanceof ViewGroup)
             for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++)
-                findVideos(((ViewGroup) v).getChildAt(i), out);
+                findMedia(((ViewGroup) v).getChildAt(i), screen, out);
+    }
+
+    /** Degradado solo si el hueco negro de abajo es pequeño (no en videos recortados). */
+    private static void updateFade(View root) {
+        fadeTop = -1;
+        View main = null;
+        for (View m : media) if (main == null || area(m) >= area(main)) main = m;
+        if (main == null) return;
+        int[] at = new int[2], base = new int[2];
+        main.getLocationInWindow(at);
+        root.getLocationInWindow(base);
+        float end = at[1] + main.getHeight() * main.getScaleY();
+        float gap = base[1] + root.getHeight() - end;
+        if (gap <= 0 || gap > root.getHeight() * 0.14f) return;
+        Bitmap edge = frames.get(main);
+        try {
+            if (edge == null) { // foto: dibujarla en pequeño para leer su borde
+                edge = Bitmap.createBitmap(Math.max(1, main.getWidth() / 8),
+                        Math.max(1, main.getHeight() / 8), Bitmap.Config.ARGB_8888);
+                Canvas c = new Canvas(edge);
+                c.scale(1 / 8f, 1 / 8f);
+                main.draw(c);
+            }
+        } catch (RuntimeException hardwareBitmap) {
+            return;
+        }
+        long r = 0, g = 0, b = 0;
+        int n = 0;
+        for (int x = 0; x < edge.getWidth(); x += 2) {
+            int c = edge.getPixel(x, Math.max(0, edge.getHeight() - 2));
+            r += Color.red(c); g += Color.green(c); b += Color.blue(c); n++;
+        }
+        fadeColor = Color.rgb((int) (r / n), (int) (g / n), (int) (b / n));
+        fadeTop = end;
+    }
+
+    private static void drawFade(Canvas canvas, Paint p, float y, float width, float bottom) {
+        p.setShader(new LinearGradient(0, y, 0, bottom, fadeColor, Color.BLACK, Shader.TileMode.CLAMP));
+        canvas.drawRect(0, y, width, bottom, p);
+        p.setShader(null);
+    }
+
+    /** Degradado sobre el relleno negro, debajo de las píldoras. No tapa la descripción. */
+    private static final class Fade extends View {
+        private final Paint p = new Paint();
+
+        Fade(Context c) { super(c); }
+
+        @Override protected void onDraw(Canvas canvas) {
+            if (fadeTop < 0) return;
+            int[] me = new int[2];
+            getLocationInWindow(me);
+            drawFade(canvas, p, fadeTop - me[1], getWidth(), getHeight());
+        }
     }
 
     private final class Glass extends View {
@@ -102,33 +189,52 @@ public final class GramGlassPill extends FrameLayout {
 
         @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
             if (w == 0 || h == 0) return;
-            boolean frosted = mode == BOTTOM;
-            shader.setFloatUniform("size", w, h);
+            float r = Math.min(w, h) / 2f;
             shader.setFloatUniform("density", dp);
-            // Abajo: vidrio gris y suave como la referencia. Arriba: preset gram, sin blur
-            shader.setFloatUniform("sat", frosted ? 1.2f : 2.15f);
-            shader.setFloatUniform("gray", (frosted ? 62f : 30f) / 255f);
-            shader.setFloatUniform("amount", frosted ? 0.55f : 0.40f);
-            RenderEffect glassEffect = RenderEffect.createRuntimeShaderEffect(shader, "content");
-            setRenderEffect(!frosted ? glassEffect : RenderEffect.createChainEffect(glassEffect,
-                    RenderEffect.createBlurEffect(10 * dp, 10 * dp, Shader.TileMode.CLAMP)));
+            shader.setFloatUniform("center", w / 2f, h / 2f);
+            shader.setFloatUniform("size", w / 2f, h / 2f);
+            shader.setFloatUniform("radius", r, r, r, r);
+            shader.setFloatUniform("thickness", 11 * dp);
+            shader.setFloatUniform("refract_index", 1.5f);
+            shader.setFloatUniform("refract_intensity", 0.75f);
+            // Tinte #1E1E1E al 80% en ambas (premultiplicado); 0.76 a 0.85 según se quiera
+            float a = 0.80f;
+            float gray = 30f / 255f * a;
+            shader.setFloatUniform("foreground_color_premultiplied", gray, gray, gray, a);
+            // Como el original: saturación 3, luego blur de 6dp, luego refracción
+            ColorMatrix saturation = new ColorMatrix();
+            saturation.setSaturation(3.0f);
+            RenderEffect backdrop = RenderEffect.createChainEffect(
+                    RenderEffect.createBlurEffect(6 * dp, 6 * dp, Shader.TileMode.CLAMP),
+                    RenderEffect.createColorFilterEffect(new ColorMatrixColorFilter(saturation)));
+            setRenderEffect(RenderEffect.createChainEffect(
+                    RenderEffect.createRuntimeShaderEffect(shader, "img"), backdrop));
         }
 
         @Override protected void onDraw(Canvas canvas) {
-            if (frames.isEmpty()) {
+            if (media.isEmpty()) {
                 canvas.drawColor(0x661E1E1E);
                 return;
             }
-            // Cada video en su posición real: donde no hay video queda negro
+            // Cada video o foto en su posición real; el resto negro o degradado
             canvas.drawColor(Color.BLACK);
             int[] me = new int[2], src = new int[2];
             getLocationInWindow(me);
-            for (java.util.Map.Entry<TextureView, Bitmap> e : frames.entrySet()) {
-                TextureView v = e.getKey();
+            for (View v : media) {
                 v.getLocationInWindow(src);
-                float x = src[0] - me[0], y = src[1] - me[1];
-                canvas.drawBitmap(e.getValue(), null, new RectF(x, y,
-                        x + v.getWidth() * v.getScaleX(), y + v.getHeight() * v.getScaleY()), null);
+                canvas.save();
+                canvas.translate(src[0] - me[0], src[1] - me[1]);
+                canvas.scale(v.getScaleX(), v.getScaleY());
+                Bitmap frame = frames.get(v);
+                if (frame != null) canvas.drawBitmap(frame, null, new RectF(0, 0, v.getWidth(), v.getHeight()), null);
+                else if (v instanceof ImageView) v.draw(canvas);
+                canvas.restore();
+            }
+            if (fadeTop >= 0) {
+                View root = getRootView();
+                int[] base = new int[2];
+                root.getLocationInWindow(base);
+                drawFade(canvas, paint, fadeTop - me[1], getWidth(), base[1] + root.getHeight() - me[1]);
             }
         }
     }
@@ -412,6 +518,8 @@ public final class GramGlassPill extends FrameLayout {
         GramGlassPill top = new GramGlassPill(activity, TOP), bottom = new GramGlassPill(activity, BOTTOM),
                 search = new GramGlassPill(activity, SEARCH);
         top.setTag(TAG);
+        final Fade fade = new Fade(activity);
+        root.addView(fade, new FrameLayout.LayoutParams(-1, -1));
         FrameLayout.LayoutParams t = new FrameLayout.LayoutParams(-1, (int) (36 * d), Gravity.TOP);
         t.setMargins((int) (10 * d), (int) (34 * d), (int) (58 * d), 0);
         root.addView(top, t);
@@ -429,7 +537,11 @@ public final class GramGlassPill extends FrameLayout {
             @Override public void run() {
                 if (top.isShown() || bottom.isShown()) {
                     capture(root);
+                } else {
+                    media.clear();
+                    fadeTop = -1;
                 }
+                fade.invalidate();
                 root.postDelayed(this, 33);
             }
         });
