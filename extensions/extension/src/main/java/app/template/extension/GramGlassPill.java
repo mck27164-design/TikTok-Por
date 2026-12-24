@@ -35,12 +35,13 @@ public final class GramGlassPill extends FrameLayout {
         "  half3 c=content.eval(xy+off*density).rgb;\n" +
         "  half l2=dot(c,half3(0.2126,0.7152,0.0722));\n" +
         "  c=mix(half3(l2),c,2.15); c*=1.04; c=(c-0.5)*1.05+0.5;\n" +
-        "  c=mix(clamp(c,0.0,1.0), half3(30.0/255.0), 0.26);\n" +
-        "  c+=0.07+smoothstep(2.0,0.0,-g)*(0.10+0.30*abs(p.y)/b.y);\n" +
+        "  c=mix(clamp(c,0.0,1.0), half3(30.0/255.0), 0.40);\n" +
+        "  float edge=1.0-smoothstep(0.0,1.6,-g);\n" +
+        "  c+=edge*(0.085+0.10*abs(p.y)/b.y);\n" +
         "  return half4(c,1.0);\n" +
         "}";
 
-    private static final int TOP = 0, BOTTOM = 1, RAIL = 2;
+    private static final int TOP = 0, BOTTOM = 1, RAIL = 2, SEARCH = 3;
     private static final String TAG = "gram_pill";
     private static Bitmap frame;
     private static long frameAt;
@@ -68,6 +69,7 @@ public final class GramGlassPill extends FrameLayout {
         items = new Items(c);
         addView(glass, new LayoutParams(-1, -1));
         addView(items, new LayoutParams(-1, -1));
+        setElevation(8 * dp);
         setVisibility(View.GONE);
     }
 
@@ -138,8 +140,8 @@ public final class GramGlassPill extends FrameLayout {
             getLocationInWindow(me);
             for (int i = 0; i < n; i++) {
                 View v = targets.get(i);
-                if (mode != RAIL && selected(v)) {
-                    paint.setColor(0x38FFFFFF);
+                if (mode <= BOTTOM && selected(v)) {
+                    paint.setColor(0x4050A8EB);
                     float in = 3 * dp;
                     canvas.drawRoundRect(i * cell + in, in, (i + 1) * cell - in, getHeight() - in,
                             getHeight(), getHeight(), paint);
@@ -173,26 +175,42 @@ public final class GramGlassPill extends FrameLayout {
             postInvalidateDelayed(33);
         }
 
+        private long down;
+
         @Override public boolean onTouchEvent(MotionEvent e) {
             if (targets.isEmpty()) return false;
+            if (e.getAction() == MotionEvent.ACTION_DOWN) down = e.getEventTime();
             if (e.getAction() != MotionEvent.ACTION_UP) return true;
-            if (mode != RAIL) {
-                int i = (int) (e.getX() / (getWidth() / (float) targets.size()));
-                click(targets.get(Math.max(0, Math.min(i, targets.size() - 1))));
+            if (mode == TOP && e.getEventTime() - down > 700) {
+                StringBuilder out = new StringBuilder("Video:\n");
+                report(getRootView(), out);
+                out.append("copia: ").append(frame == null ? "ninguna" : frame.getPixel(frame.getWidth() / 2, frame.getHeight() / 2) == 0 ? "vacía" : "ok");
+                new android.app.AlertDialog.Builder(getContext()).setMessage(out).show();
                 return true;
             }
-            int[] me = new int[2], at = new int[2];
-            getLocationInWindow(me);
-            for (View v : targets) {
-                v.getLocationInWindow(at);
-                float y = e.getY() + me[1];
-                if (y >= at[1] && y < at[1] + v.getHeight()) {
-                    if (!clickDeep(v)) click(v);
-                    break;
-                }
+            if (mode == SEARCH) {
+                click(targets.get(0));
+            } else if (mode == RAIL) {
+                int[] me = new int[2];
+                getLocationInWindow(me);
+                tap(targets.get(0), e.getX() + me[0], e.getY() + me[1]);
+            } else {
+                int i = (int) (e.getX() / (getWidth() / (float) targets.size()));
+                click(targets.get(Math.max(0, Math.min(i, targets.size() - 1))));
             }
             return true;
         }
+    }
+
+    private static boolean tap(View v, float x, float y) {
+        int[] at = new int[2];
+        v.getLocationInWindow(at);
+        if (!v.isShown() || x < at[0] || x > at[0] + v.getWidth() || y < at[1] || y > at[1] + v.getHeight())
+            return false;
+        if (v instanceof ViewGroup)
+            for (int i = ((ViewGroup) v).getChildCount() - 1; i >= 0; i--)
+                if (tap(((ViewGroup) v).getChildAt(i), x, y)) return true;
+        return v.isClickable() && v.performClick();
     }
 
     private void show(ArrayList<View> now) {
@@ -223,12 +241,36 @@ public final class GramGlassPill extends FrameLayout {
 
     private static View findVideo(View v, View best) {
         if (!v.isShown()) return best;
-        if ((v instanceof TextureView || v instanceof SurfaceView) && area(v) > (best == null ? 0 : area(best)))
+        if ((v instanceof TextureView || v instanceof SurfaceView) && area(v) > (best == null ? 0 : area(best)) && hasImage(v))
             return v;
         if (v instanceof ViewGroup)
             for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++)
                 best = findVideo(((ViewGroup) v).getChildAt(i), best);
         return best;
+    }
+
+    private static boolean hasImage(View v) {
+        if (!(v instanceof TextureView)) return ((SurfaceView) v).getHolder().getSurface().isValid();
+        if (!((TextureView) v).isAvailable()) return false;
+        Bitmap b = ((TextureView) v).getBitmap(8, 8);
+        if (b == null) return false;
+        for (int x = 0; x < 8; x++)
+            for (int y = 0; y < 8; y++)
+                if ((b.getPixel(x, y) >>> 24) > 200) return true;
+        return false;
+    }
+
+    /** Diagnóstico: mantener presionada la píldora de arriba. */
+    private static void report(View v, StringBuilder out) {
+        if (v instanceof TextureView || v instanceof SurfaceView)
+            out.append(v.getClass().getSimpleName())
+               .append(v instanceof TextureView ? " [T] " : " [S] ")
+               .append(v.getWidth()).append('x').append(v.getHeight())
+               .append(v.isShown() ? " visible " : " oculto ")
+               .append(v.isShown() && hasImage(v) ? "con imagen\n" : "sin imagen\n");
+        if (v instanceof ViewGroup)
+            for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++)
+                report(((ViewGroup) v).getChildAt(i), out);
     }
 
     private static boolean isInPill(View v) {
@@ -280,8 +322,7 @@ public final class GramGlassPill extends FrameLayout {
             int[] at = new int[2];
             v.getLocationInWindow(at);
             if (at[0] < root.getWidth() * 0.8f || at[1] < root.getHeight() * 0.3f) return;
-            View cell = (View) v.getParent();
-            if (cell.getHeight() < root.getHeight() * 0.15f && !out.contains(cell)) out.add(cell);
+            out.add(v);
         }
     }
 
@@ -307,7 +348,8 @@ public final class GramGlassPill extends FrameLayout {
         });
     }
 
-    private static void update(ViewGroup root, GramGlassPill top, GramGlassPill bottom, GramGlassPill side) {
+    private static void update(ViewGroup root, GramGlassPill top, GramGlassPill bottom, GramGlassPill side,
+            GramGlassPill search) {
         float d = root.getResources().getDisplayMetrics().density;
         ArrayList<View> tabs = new ArrayList<>();
         ViewGroup strip = common(find(root, true, "Para ti", "For You"), find(root, true, "Siguiendo", "Following"));
@@ -337,30 +379,42 @@ public final class GramGlassPill extends FrameLayout {
         if (cells.size() < 4 || cells.size() > 6) cells.clear();
         bottom.show(cells);
 
-        ArrayList<View> actions = new ArrayList<>();
-        rail(root, root, actions);
-        sortBy(actions, 1);
-        if (actions.size() < 3) actions.clear();
-        if (!actions.isEmpty()) {
-            int[] first = new int[2], last = new int[2], base = new int[2];
-            actions.get(0).getLocationInWindow(first);
-            View end = actions.get(actions.size() - 1);
-            end.getLocationInWindow(last);
-            root.getLocationInWindow(base);
-            int w = (int) (50 * d), pad = (int) (6 * d);
-            FrameLayout.LayoutParams p = (FrameLayout.LayoutParams) side.getLayoutParams();
-            int left = first[0] - base[0] + actions.get(0).getWidth() / 2 - w / 2;
-            int y = first[1] - base[1] - pad;
-            int h = last[1] - first[1] + end.getHeight() + 2 * pad;
-            if (p.leftMargin != left || p.topMargin != y || p.height != h) {
-                p.width = w;
-                p.height = h;
-                p.leftMargin = left;
-                p.topMargin = y;
-                side.setLayoutParams(p);
-            }
+        ArrayList<View> counts = new ArrayList<>();
+        rail(root, root, counts);
+        sortBy(counts, 1);
+        View column = counts.size() < 3 ? null : common(counts.get(0), counts.get(counts.size() - 1));
+        if (column != null && (column.getWidth() > root.getWidth() * 0.3f
+                || column.getHeight() > root.getHeight() * 0.7f)) column = null;
+        ArrayList<View> one = new ArrayList<>();
+        if (column != null) {
+            one.add(column);
+            place(side, column, root, (int) (50 * d), column.getHeight());
         }
-        side.show(actions);
+        side.show(one);
+
+        View lupa = find(root, true, "Buscar", "Search");
+        ArrayList<View> found = new ArrayList<>();
+        if (lupa != null) {
+            found.add(lupa);
+            place(search, lupa, root, (int) (40 * d), (int) (40 * d));
+        }
+        search.show(found);
+    }
+
+    private static void place(View glass, View over, View root, int w, int h) {
+        int[] at = new int[2], base = new int[2];
+        over.getLocationInWindow(at);
+        root.getLocationInWindow(base);
+        int left = at[0] - base[0] + (over.getWidth() - w) / 2;
+        int top = at[1] - base[1] + (over.getHeight() - h) / 2;
+        FrameLayout.LayoutParams p = (FrameLayout.LayoutParams) glass.getLayoutParams();
+        if (p.leftMargin != left || p.topMargin != top || p.height != h) {
+            p.width = w;
+            p.height = h;
+            p.leftMargin = left;
+            p.topMargin = top;
+            glass.setLayoutParams(p);
+        }
     }
 
     /** Lo llama el parche desde MainActivity.onResume. */
@@ -370,18 +424,20 @@ public final class GramGlassPill extends FrameLayout {
         if (root.findViewWithTag(TAG) != null) return;
         float d = root.getResources().getDisplayMetrics().density;
         GramGlassPill top = new GramGlassPill(activity, TOP), bottom = new GramGlassPill(activity, BOTTOM),
-                side = new GramGlassPill(activity, RAIL);
+                side = new GramGlassPill(activity, RAIL),
+                search = new GramGlassPill(activity, SEARCH);
         top.setTag(TAG);
         FrameLayout.LayoutParams t = new FrameLayout.LayoutParams(-1, (int) (36 * d), Gravity.TOP);
-        t.setMargins((int) (48 * d), (int) (45 * d), (int) (52 * d), 0);
+        t.setMargins((int) (10 * d), (int) (34 * d), (int) (58 * d), 0);
         root.addView(top, t);
         FrameLayout.LayoutParams b = new FrameLayout.LayoutParams(-1, (int) (58 * d), Gravity.BOTTOM);
         b.setMargins((int) (18 * d), 0, (int) (18 * d), (int) (18 * d));
         root.addView(bottom, b);
         root.addView(side, new FrameLayout.LayoutParams((int) (50 * d), 1, Gravity.TOP | Gravity.LEFT));
+        root.addView(search, new FrameLayout.LayoutParams((int) (40 * d), (int) (40 * d), Gravity.TOP | Gravity.LEFT));
         root.post(new Runnable() {
             @Override public void run() {
-                update(root, top, bottom, side);
+                update(root, top, bottom, side, search);
                 root.postDelayed(this, 250);
             }
         });
