@@ -1,3 +1,9 @@
+## [1.0.0-dev.14](https://github.com/mck27164-design/TikTok-Por/compare/v1.0.0-dev.13...v1.0.0-dev.14) (2026-12-24)
+
+### 🐛 Bug Fixes
+
+* reflejo borroso, barra superior y deslizamiento ([0b35455](https://github.com/mck27164-design/TikTok-Por/commit/0b35455546c3df9faab37f9e1b375bb350ae0dfc))
+
 ## [1.0.0-dev.13](https://github.com/mck27164-design/TikTok-Por/compare/v1.0.0-dev.12...v1.0.0-dev.13) (2026-12-24)
 
 ### 🐛 Bug Fixes
