@@ -85,7 +85,7 @@ public final class GramGlassPill extends FrameLayout {
         "    float2 q = p + r * sqrt((float(i) + 0.5) / 24.0) * float2(cos(a), sin(a));\n" +
         "    sum += img.eval(float2(clamp(q.x, 0.5, width - 0.5), min(q.y, height - 0.5))).rgb;\n" +
         "  }\n" +
-        "  float m = smoothstep(0.2, 0.97, k);\n" +
+        "  float m = smoothstep(0.3, 0.98, k);\n" +
         "  half3 c = mix(sum / 24.0, soft.eval(p).rgb, m);\n" +
         "  c += (fract(sin(dot(p, float2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;\n" +
         "  return half4(c, 1.0);\n" +
@@ -95,19 +95,31 @@ public final class GramGlassPill extends FrameLayout {
         "uniform float height;\n" +
         "uniform float len;\n" +
         "uniform float gain;\n" +
+        "uniform float fold;\n" +
         "half4 main(float2 p) {\n" +
         "  float t = clamp((p.y - height) / len, 0.0, 1.0);\n" +
-        "  half3 c = soft.eval(p).rgb * gain * mix(1.0, 0.4, smoothstep(0.0, 1.0, t));\n" +
+        "  float2 q = float2(p.x, mix(p.y, 2.0 * height - p.y, fold));\n" +
+        "  half3 c = soft.eval(q).rgb * gain * mix(1.0, 0.4, smoothstep(0.0, 1.0, t));\n" +
         "  c += (fract(sin(dot(p, float2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;\n" +
         "  return half4(c, 1.0);\n" +
         "}\n";
     /** Alto del difuminado sobre el video y desenfoque fino antes de pasar al muy borroso. */
-    private static final float BAND_DP = 90, EDGE_DP = 12;
+    private static final float BAND_DP = 48, EDGE_DP = 8;
     /** Ancho de la copia muy borrosa y radio de su desenfoque (más radio = más borroso). */
     private static final int SOFT_W = 45, SOFT_R = 3;
-    private static final java.util.LinkedHashMap<View, Bitmap> softs = new java.util.LinkedHashMap<>();
-    /** Vistas a las que se les puso el efecto. */
-    private static final java.util.WeakHashMap<View, Boolean> faded = new java.util.WeakHashMap<>();
+    /** Todo lo de un video, para reutilizar memoria en vez de crearla en cada copia. */
+    private static final class Clip {
+        Bitmap mid, tiny, soft;
+        Canvas toMid, toTiny;
+        RuntimeShader edge;
+        BitmapShader source;
+        int hash, width, height;
+    }
+    private static final java.util.LinkedHashMap<View, Clip> clips = new java.util.LinkedHashMap<>();
+    private static final java.util.WeakHashMap<View, Long> copied = new java.util.WeakHashMap<>();
+    private static int[] pixels = new int[0], scratch = new int[0];
+    private static Bitmap seam;
+    private static long seamWait = 300;
     private static RuntimeShader below;
     /** LIGHTEN sobre la franja negra deja el relleno tal cual y no tapa textos ni iconos blancos. */
     private static final Paint belowPaint = new Paint();
@@ -162,29 +174,32 @@ public final class GramGlassPill extends FrameLayout {
             media.clear();
             findMedia(root, root.getWidth(), media);
         }
-        // El video siguiente empieza donde termina el feed: no es parte del fondo
-        media.removeIf(m -> {
-            int[] at = new int[2];
-            m.getLocationInWindow(at);
-            return at[1] >= feedBottom - 2;
-        });
         frames.keySet().retainAll(media);
+        for (java.util.Iterator<View> it = clips.keySet().iterator(); it.hasNext(); ) {
+            View old = it.next();
+            if (media.contains(old)) continue;
+            old.setRenderEffect(null);
+            it.remove();
+        }
         for (View m : media) {
             if (!(m instanceof TextureView) || !((TextureView) m).isAvailable()) continue;
             TextureView v = (TextureView) m;
-            int w = Math.max(1, v.getWidth() / 2), h = Math.max(1, v.getHeight() / 2);
+            int w = Math.max(1, v.getWidth() / 3), h = Math.max(1, v.getHeight() / 3);
             Bitmap b = frames.get(v);
-            if (b == null || b.getWidth() != w || b.getHeight() != h) {
+            boolean fresh = b == null || b.getWidth() != w || b.getHeight() != h;
+            // Los videos precargados fuera de pantalla se copian solo de vez en cuando
+            Long last = copied.get(v);
+            if (!fresh && last != null && now - last < 500 && area(v) == 0) continue;
+            if (fresh) {
                 b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
                 frames.put(v, b);
             }
             v.getBitmap(b);
-            if (leavesGap(v, root)) softs.put(v, soften(b, softs.get(v)));
-            else softs.remove(v);
+            copied.put(v, now);
+            if (leavesGap(v, root)) fadeBottom(v, b, root);
+            else if (clips.remove(v) != null) v.setRenderEffect(null);
         }
-        softs.keySet().retainAll(media);
-        for (View m : media) fadeBottom(m, root);
-        status = "videos: " + frames.size() + ", medios: " + media.size() + ", desvanecidos: " + faded.size() + ", brillo: " + gain;
+        status = "videos: " + frames.size() + ", medios: " + media.size() + ", desvanecidos: " + clips.size() + ", brillo: " + gain;
     }
 
     /** Videos que dejan franja negra debajo. Por tamaño, no por posición: vale al deslizar. */
@@ -194,30 +209,54 @@ public final class GramGlassPill extends FrameLayout {
                 && shown > root.getHeight() * 0.65f && shown < root.getHeight() * 0.90f;
     }
 
-    /** Reduce a la mitad varias veces: así el promedio es limpio, sin parpadeo. */
-    private static Bitmap shrink(Bitmap b, int width) {
-        while (b.getWidth() > width) {
-            int w = Math.max(width, b.getWidth() / 2);
-            b = Bitmap.createScaledBitmap(b, w, Math.max(1, b.getHeight() * w / b.getWidth()), true);
+    /** Copia diminuta, reflejada un tercio más y desenfocada. Solo rehace el efecto si cambió. */
+    private static void fadeBottom(View v, Bitmap frame, View root) {
+        Clip c = clips.get(v);
+        int w = SOFT_W, h = Math.max(1, frame.getHeight() * SOFT_W / frame.getWidth()), total = h + h / 3;
+        if (c == null || c.tiny.getHeight() != h) {
+            c = new Clip();
+            c.mid = Bitmap.createBitmap(w * 2, h * 2, Bitmap.Config.ARGB_8888);
+            c.tiny = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+            c.soft = Bitmap.createBitmap(w, total, Bitmap.Config.ARGB_8888);
+            c.toMid = new Canvas(c.mid);
+            c.toTiny = new Canvas(c.tiny);
+            c.edge = new RuntimeShader(EDGE_AGSL);
+            clips.put(v, c);
         }
-        return b;
-    }
+        c.toMid.drawBitmap(frame, null, new Rect(0, 0, w * 2, h * 2), smooth);
+        c.toTiny.drawBitmap(c.mid, null, new Rect(0, 0, w, h), smooth);
+        if (pixels.length < w * total) {
+            pixels = new int[w * total];
+            scratch = new int[w * total];
+        }
+        c.tiny.getPixels(pixels, 0, w, 0, 0, w, h);
+        int hash = 1;
+        for (int i = 0; i < w * h; i++) hash = 31 * hash + pixels[i];
+        if (hash == c.hash && v.getWidth() == c.width && v.getHeight() == c.height) return; // pausado
+        c.hash = hash;
+        c.width = v.getWidth();
+        c.height = v.getHeight();
 
-    /** Copia diminuta, reflejada hacia abajo un tercio más y muy desenfocada. */
-    private static Bitmap soften(Bitmap frame, Bitmap old) {
-        Bitmap small = shrink(frame, SOFT_W);
-        int w = small.getWidth(), h = small.getHeight(), total = h + h / 3;
-        int[] src = new int[w * total], tmp = new int[w * total];
-        small.getPixels(src, 0, w, 0, 0, w, h);
-        for (int y = h; y < total; y++) System.arraycopy(src, (2 * h - 1 - y) * w, src, y * w, w);
+        for (int y = h; y < total; y++) System.arraycopy(pixels, (2 * h - 1 - y) * w, pixels, y * w, w);
         for (int pass = 0; pass < 2; pass++) {
-            box(src, tmp, w, total, 1, w);
-            box(tmp, src, total, w, w, 1);
+            box(pixels, scratch, w, total, 1, w);
+            box(scratch, pixels, total, w, w, 1);
         }
-        if (old == null || old.getWidth() != w || old.getHeight() != total)
-            old = Bitmap.createBitmap(w, total, Bitmap.Config.ARGB_8888);
-        old.setPixels(src, 0, w, 0, 0, w, total);
-        return old;
+        c.soft.setPixels(pixels, 0, w, 0, 0, w, total);
+
+        c.source = new BitmapShader(c.soft, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+        Matrix size = new Matrix();
+        size.setScale(v.getWidth() / (float) w, v.getHeight() / (float) h);
+        c.source.setLocalMatrix(size);
+        c.source.setFilterMode(BitmapShader.FILTER_MODE_LINEAR);
+
+        float dp = root.getResources().getDisplayMetrics().density;
+        c.edge.setFloatUniform("width", v.getWidth());
+        c.edge.setFloatUniform("height", v.getHeight());
+        c.edge.setFloatUniform("band", BAND_DP * dp);
+        c.edge.setFloatUniform("radius", EDGE_DP * dp);
+        c.edge.setInputShader("soft", c.source);
+        v.setRenderEffect(RenderEffect.createRuntimeShaderEffect(c.edge, "img"));
     }
 
     private static void box(int[] in, int[] out, int length, int lines, int step, int lineStep) {
@@ -233,45 +272,19 @@ public final class GramGlassPill extends FrameLayout {
             }
     }
 
-    private static BitmapShader softShader(View v, Bitmap soft) {
-        BitmapShader source = new BitmapShader(soft, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
-        Matrix size = new Matrix();
-        float videoRows = soft.getHeight() * 3 / 4f;
-        size.setScale(v.getWidth() / (float) soft.getWidth(), v.getHeight() / videoRows);
-        source.setLocalMatrix(size);
-        source.setFilterMode(BitmapShader.FILTER_MODE_LINEAR);
-        return source;
-    }
-
-    private static void fadeBottom(View v, View root) {
-        Bitmap soft = softs.get(v);
-        if (soft == null) {
-            if (faded.remove(v) != null) v.setRenderEffect(null);
-            return;
-        }
-        float dp = root.getResources().getDisplayMetrics().density;
-        RuntimeShader edge = new RuntimeShader(EDGE_AGSL);
-        edge.setFloatUniform("width", v.getWidth());
-        edge.setFloatUniform("height", v.getHeight());
-        edge.setFloatUniform("band", BAND_DP * dp);
-        edge.setFloatUniform("radius", EDGE_DP * dp);
-        edge.setInputShader("soft", softShader(v, soft));
-        v.setRenderEffect(RenderEffect.createRuntimeShaderEffect(edge, "img"));
-        faded.put(v, true);
-    }
-
     /** Copia unas filas de la pantalla a cada lado de la unión y ajusta el brillo del relleno. */
     private static void measureSeam(Window window, View root) {
         long now = android.os.SystemClock.uptimeMillis();
-        if (now - measured < 300) return;
-        for (View v : softs.keySet()) {
+        if (now - measured < seamWait) return;
+        for (View v : clips.keySet()) {
             if (pageBottom(v) < feedBottom - 2) continue; // deslizando: no medir
             int[] at = new int[2];
             v.getLocationInWindow(at);
             int end = Math.round(at[1] + v.getHeight() * v.getScaleY());
-            if (end - 10 < 0 || end + 8 > root.getHeight()) continue;
+            if (area(v) == 0 || end >= feedBottom - 2 || end - 10 < 0 || end + 8 > root.getHeight()) continue;
             measured = now;
-            final Bitmap strip = Bitmap.createBitmap((int) (root.getWidth() * 0.8f), 18, Bitmap.Config.ARGB_8888);
+            if (seam == null) seam = Bitmap.createBitmap((int) (root.getWidth() * 0.8f), 18, Bitmap.Config.ARGB_8888);
+            final Bitmap strip = seam;
             try {
                 PixelCopy.request(window, new Rect(0, end - 10, strip.getWidth(), end + 8), strip, result -> {
                     if (result == PixelCopy.SUCCESS) adjust(strip);
@@ -297,6 +310,7 @@ public final class GramGlassPill extends FrameLayout {
         if (n < 30) return; // demasiado oscuro para medir
         java.util.Arrays.sort(ratios, 0, n);
         float ratio = ratios[n / 2]; // la mediana ignora textos e iconos
+        seamWait = Math.abs(ratio - 1.01f) < 0.012f ? 1500 : 300;
         if (ratio < 0.7f || ratio > 1.3f) return;
         gain = Math.max(0.85f, Math.min(1f, gain * (1 + (ratio - 1.01f) * 0.4f)));
     }
@@ -306,9 +320,8 @@ public final class GramGlassPill extends FrameLayout {
     }
 
     private static void clearEffects() {
-        for (View v : faded.keySet()) v.setRenderEffect(null);
-        faded.clear();
-        softs.clear();
+        for (View v : clips.keySet()) v.setRenderEffect(null);
+        clips.clear();
     }
 
     /** Borde inferior de la página que contiene el video; se mueve con él al deslizar. */
@@ -331,27 +344,46 @@ public final class GramGlassPill extends FrameLayout {
         int[] me = new int[2], at = new int[2], base = new int[2];
         on.getLocationInWindow(me);
         root.getLocationInWindow(base);
-        for (View v : media) {
-            Bitmap soft = softs.get(v);
-            if (soft == null) continue;
+        float screen = base[1] + root.getHeight();
+        // ¿Hay algún video pasando por detrás del borde de la barra?
+        boolean covered = false;
+        for (View v : clips.keySet()) {
             v.getLocationInWindow(at);
-            float end = at[1] + v.getHeight() * v.getScaleY();
-            float page = pageBottom(v);
-            // En reposo llega hasta abajo (detrás de la barra); al deslizar, hasta su página
-            float screen = base[1] + root.getHeight();
-            float bottom = page >= feedBottom - 2 ? screen : Math.min(page, screen);
-            float len = (bottom - end) / v.getScaleY();
-            if (len <= 1) continue;
+            covered |= at[1] < feedBottom - 2 && at[1] + v.getHeight() * v.getScaleY() >= feedBottom - 2;
+        }
+        for (View v : media) {
+            Clip c = clips.get(v);
+            if (c == null || c.source == null) continue;
+            v.getLocationInWindow(at);
+            int left = at[0], top = at[1];
+            if (top >= feedBottom - 2 || left >= base[0] + root.getWidth() || left + v.getWidth() <= base[0])
+                continue;
+            float end = top + v.getHeight() * v.getScaleY();
+            // Si el video llega a la barra, el relleno nace en el borde de la barra
+            boolean reaches = end >= feedBottom - 2;
+            float from = reaches ? feedBottom : end;
+            float bottom = screen;
+            if (!reaches) {
+                float page = pageBottom(v);
+                if (covered && page < feedBottom - 2) bottom = Math.min(page, screen);
+                for (View next : media) {
+                    next.getLocationInWindow(at);
+                    if (next != v && at[1] > end - 2 && at[1] < feedBottom - 2) bottom = Math.min(bottom, at[1]);
+                }
+            }
+            float height = (from - top) / v.getScaleY(), len = (bottom - from) / v.getScaleY();
+            if (len <= 1 || height <= 1) continue;
             if (below == null) below = new RuntimeShader(BELOW_AGSL);
-            below.setFloatUniform("height", v.getHeight());
+            below.setFloatUniform("height", height);
             below.setFloatUniform("len", len);
             below.setFloatUniform("gain", gain);
-            below.setInputShader("soft", softShader(v, soft));
+            below.setFloatUniform("fold", reaches ? 1f : 0f);
+            below.setInputShader("soft", c.source);
             belowPaint.setShader(below);
             canvas.save();
-            canvas.translate(at[0] - me[0], at[1] - me[1]);
+            canvas.translate(left - me[0], top - me[1]);
             canvas.scale(v.getScaleX(), v.getScaleY());
-            canvas.drawRect(0, v.getHeight() - 3, v.getWidth(), v.getHeight() + len, belowPaint);
+            canvas.drawRect(0, height - 3, v.getWidth(), height + len, belowPaint);
             canvas.restore();
         }
     }
@@ -369,7 +401,8 @@ public final class GramGlassPill extends FrameLayout {
         boolean video = v instanceof TextureView && ((TextureView) v).isAvailable();
         boolean photo = v instanceof ImageView && ((ImageView) v).getDrawable() != null
                 && v.getWidth() > screen * 0.7f && v.getHeight() > screen * 0.3f;
-        if ((video || photo) && area(v) > 0) out.add(v);
+        // Los videos precargados entran antes de verse: así el efecto ya está al deslizar
+        if (video || (photo && area(v) > 0)) out.add(v);
         if (v instanceof ViewGroup)
             for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++)
                 findMedia(((ViewGroup) v).getChildAt(i), screen, out);
