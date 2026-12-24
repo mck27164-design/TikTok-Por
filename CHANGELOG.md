@@ -1,3 +1,9 @@
+## [1.0.0-dev.29](https://github.com/mck27164-design/TikTok-Por/compare/v1.0.0-dev.28...v1.0.0-dev.29) (2026-12-24)
+
+### 🐛 Bug Fixes
+
+* barra y busqueda por identificadores ([2662038](https://github.com/mck27164-design/TikTok-Por/commit/2662038f038be93465e71610f3a1af9d7374ef79))
+
 ## [1.0.0-dev.28](https://github.com/mck27164-design/TikTok-Por/compare/v1.0.0-dev.27...v1.0.0-dev.28) (2026-12-24)
 
 ### 🐛 Bug Fixes
