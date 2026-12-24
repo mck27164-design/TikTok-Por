@@ -1,3 +1,9 @@
+## [1.0.0-dev.24](https://github.com/mck27164-design/TikTok-Por/compare/v1.0.0-dev.23...v1.0.0-dev.24) (2026-12-24)
+
+### 🔧 Improvements
+
+* degradado optimizado y sin degradado en fotos, fix nav bar ([feff9d1](https://github.com/mck27164-design/TikTok-Por/commit/feff9d11bd62fef85f2f1d9cb928b2f7a6ece2eb))
+
 ## [1.0.0-dev.23](https://github.com/mck27164-design/TikTok-Por/compare/v1.0.0-dev.22...v1.0.0-dev.23) (2026-12-24)
 
 ### ✨ New Features
