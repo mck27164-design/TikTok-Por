@@ -32,7 +32,8 @@ public final class GramGlassPill extends FrameLayout {
         "    float j=(h+8.0*m)/max(-t.z,0.001);\n" +
         "    off=clamp(t.xy*j*0.75*smoothstep(0.0,1.8,d), -36.0, 36.0);\n" +
         "  }\n" +
-        "  half3 c=content.eval(xy+off*density).rgb;\n" +
+        "  half4 s=content.eval(xy+off*density); if(s.a<0.99) return s;\n" +
+        "  half3 c=s.rgb;\n" +
         "  half l2=dot(c,half3(0.2126,0.7152,0.0722));\n" +
         "  c=mix(half3(l2),c,2.15); c*=1.04; c=(c-0.5)*1.05+0.5;\n" +
         "  c=mix(clamp(c,0.0,1.0), half3(30.0/255.0), 0.40);\n" +
