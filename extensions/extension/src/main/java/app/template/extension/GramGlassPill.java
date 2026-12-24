@@ -71,8 +71,6 @@ public final class GramGlassPill extends FrameLayout {
     private static String status = "sin intentar";
     /** Videos y fotos grandes en pantalla, en orden de dibujo. */
     private static final ArrayList<View> media = new ArrayList<>();
-    private static float fadeTop = -1; // y en ventana donde acaba el medio; -1 = sin degradado
-    private static int fadeColor = Color.BLACK;
 
     private final float dp = getResources().getDisplayMetrics().density;
     private final RuntimeShader shader = new RuntimeShader(AGSL);
@@ -116,11 +114,10 @@ public final class GramGlassPill extends FrameLayout {
             v.getBitmap(b);
         }
         status = "videos: " + frames.size() + ", medios: " + media.size();
-        updateFade(root);
     }
 
     private static void findMedia(View v, int screen, ArrayList<View> out) {
-        if (!v.isShown() || v.getAlpha() == 0f || v instanceof GramGlassPill || v instanceof Fade) return;
+        if (!v.isShown() || v.getAlpha() == 0f || v instanceof GramGlassPill) return;
         boolean video = v instanceof TextureView && ((TextureView) v).isAvailable();
         boolean photo = v instanceof ImageView && ((ImageView) v).getDrawable() != null
                 && v.getWidth() > screen * 0.7f && v.getHeight() > screen * 0.3f;
@@ -128,60 +125,6 @@ public final class GramGlassPill extends FrameLayout {
         if (v instanceof ViewGroup)
             for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++)
                 findMedia(((ViewGroup) v).getChildAt(i), screen, out);
-    }
-
-    /** Degradado solo si el hueco negro de abajo es pequeño (no en videos recortados). */
-    private static void updateFade(View root) {
-        fadeTop = -1;
-        View main = null;
-        for (View m : media) if (main == null || area(m) >= area(main)) main = m;
-        if (main == null) return;
-        int[] at = new int[2], base = new int[2];
-        main.getLocationInWindow(at);
-        root.getLocationInWindow(base);
-        float end = at[1] + main.getHeight() * main.getScaleY();
-        float gap = base[1] + root.getHeight() - end;
-        if (gap <= 0 || gap > root.getHeight() * 0.14f) return;
-        Bitmap edge = frames.get(main);
-        try {
-            if (edge == null) { // foto: dibujarla en pequeño para leer su borde
-                edge = Bitmap.createBitmap(Math.max(1, main.getWidth() / 8),
-                        Math.max(1, main.getHeight() / 8), Bitmap.Config.ARGB_8888);
-                Canvas c = new Canvas(edge);
-                c.scale(1 / 8f, 1 / 8f);
-                main.draw(c);
-            }
-        } catch (RuntimeException hardwareBitmap) {
-            return;
-        }
-        long r = 0, g = 0, b = 0;
-        int n = 0;
-        for (int x = 0; x < edge.getWidth(); x += 2) {
-            int c = edge.getPixel(x, Math.max(0, edge.getHeight() - 2));
-            r += Color.red(c); g += Color.green(c); b += Color.blue(c); n++;
-        }
-        fadeColor = Color.rgb((int) (r / n), (int) (g / n), (int) (b / n));
-        fadeTop = end;
-    }
-
-    private static void drawFade(Canvas canvas, Paint p, float y, float width, float bottom) {
-        p.setShader(new LinearGradient(0, y, 0, bottom, fadeColor, Color.BLACK, Shader.TileMode.CLAMP));
-        canvas.drawRect(0, y, width, bottom, p);
-        p.setShader(null);
-    }
-
-    /** Degradado sobre el relleno negro, debajo de las píldoras. No tapa la descripción. */
-    private static final class Fade extends View {
-        private final Paint p = new Paint();
-
-        Fade(Context c) { super(c); }
-
-        @Override protected void onDraw(Canvas canvas) {
-            if (fadeTop < 0) return;
-            int[] me = new int[2];
-            getLocationInWindow(me);
-            drawFade(canvas, p, fadeTop - me[1], getWidth(), getHeight());
-        }
     }
 
     private final class Glass extends View {
@@ -197,16 +140,16 @@ public final class GramGlassPill extends FrameLayout {
             shader.setFloatUniform("thickness", 11 * dp);
             shader.setFloatUniform("refract_index", 1.5f);
             shader.setFloatUniform("refract_intensity", 0.75f);
-            // Tinte #1E1E1E al 80% en ambas (premultiplicado); 0.76 a 0.85 según se quiera
-            float a = 0.80f;
-            float gray = 30f / 255f * a;
+            // Arriba: gram sin blur. Abajo: gris esmerilado como las referencias
+            boolean frosted = mode == BOTTOM;
+            float a = frosted ? 0.40f : 0.45f;
+            float gray = (frosted ? 32f : 30f) / 255f * a;
             shader.setFloatUniform("foreground_color_premultiplied", gray, gray, gray, a);
-            // Como el original: saturación 3, luego blur de 6dp, luego refracción
             ColorMatrix saturation = new ColorMatrix();
-            saturation.setSaturation(3.0f);
-            RenderEffect backdrop = RenderEffect.createChainEffect(
-                    RenderEffect.createBlurEffect(6 * dp, 6 * dp, Shader.TileMode.CLAMP),
-                    RenderEffect.createColorFilterEffect(new ColorMatrixColorFilter(saturation)));
+            saturation.setSaturation(frosted ? 1.2f : 2.15f);
+            RenderEffect backdrop = RenderEffect.createColorFilterEffect(new ColorMatrixColorFilter(saturation));
+            if (frosted) backdrop = RenderEffect.createChainEffect(
+                    RenderEffect.createBlurEffect(10 * dp, 10 * dp, Shader.TileMode.CLAMP), backdrop);
             setRenderEffect(RenderEffect.createChainEffect(
                     RenderEffect.createRuntimeShaderEffect(shader, "img"), backdrop));
         }
@@ -230,12 +173,6 @@ public final class GramGlassPill extends FrameLayout {
                 else if (v instanceof ImageView) v.draw(canvas);
                 canvas.restore();
             }
-            if (fadeTop >= 0) {
-                View root = getRootView();
-                int[] base = new int[2];
-                root.getLocationInWindow(base);
-                drawFade(canvas, paint, fadeTop - me[1], getWidth(), base[1] + root.getHeight() - me[1]);
-            }
         }
     }
 
@@ -245,15 +182,16 @@ public final class GramGlassPill extends FrameLayout {
 
         @Override protected void onDraw(Canvas canvas) {
             int n = targets.size();
-            float cell = getWidth() / (float) Math.max(1, n);
+            float pad = mode == BOTTOM ? 3 * dp : 0;
+            float cell = (getWidth() - 2 * pad) / Math.max(1, n);
             int[] me = new int[2], at = new int[2];
             getLocationInWindow(me);
             for (int i = 0; i < n; i++) {
                 View v = targets.get(i);
                 if (mode <= BOTTOM && selected(v)) {
-                    paint.setColor(0x33FFFFFF);
-                    float in = 3 * dp;
-                    canvas.drawRoundRect(i * cell + in, in, (i + 1) * cell - in, getHeight() - in,
+                    paint.setColor(mode == BOTTOM ? 0x30FFFFFF : 0x40FFFFFF);
+                    float x = mode == BOTTOM ? 0 : 3 * dp, y = mode == BOTTOM ? 2.5f * dp : 3 * dp;
+                    canvas.drawRoundRect(pad + i * cell + x, y, pad + (i + 1) * cell - x, getHeight() - y,
                             getHeight(), getHeight(), paint);
                 }
                 if (mode == TOP) {
@@ -270,7 +208,7 @@ public final class GramGlassPill extends FrameLayout {
                     canvas.save();
                     if (mode == BOTTOM) {
                         float k = Math.min(1f, Math.min(cell / v.getWidth(), getHeight() / (float) v.getHeight()));
-                        canvas.translate((i + 0.5f) * cell - v.getWidth() * k / 2,
+                        canvas.translate(pad + (i + 0.5f) * cell - v.getWidth() * k / 2,
                                 (getHeight() - v.getHeight() * k) / 2);
                         canvas.scale(k, k);
                     } else {
@@ -307,7 +245,8 @@ public final class GramGlassPill extends FrameLayout {
             if (mode == SEARCH) {
                 click(targets.get(0));
             } else {
-                int i = (int) (e.getX() / (getWidth() / (float) targets.size()));
+                float pad = mode == BOTTOM ? 3 * dp : 0;
+                int i = (int) ((e.getX() - pad) / ((getWidth() - 2 * pad) / targets.size()));
                 click(targets.get(Math.max(0, Math.min(i, targets.size() - 1))));
             }
             return true;
@@ -465,10 +404,8 @@ public final class GramGlassPill extends FrameLayout {
             int[] cell = new int[2], base = new int[2];
             cells.get(0).getLocationInWindow(cell);
             root.getLocationInWindow(base);
-            int high = 0;
-            for (View c : cells) high = Math.max(high, c.getHeight());
-            setBounds(bottom, (int) (18 * d), cell[1] - base[1] + (int) (2 * d),
-                    root.getWidth() - (int) (36 * d), Math.min(high - (int) (2 * d), (int) (58 * d)));
+            setBounds(bottom, (int) (13 * d), cell[1] - base[1] - (int) (4 * d),
+                    root.getWidth() - (int) (26 * d), (int) (50 * d));
         }
         bottom.show(cells);
         if (!cells.isEmpty())
@@ -518,8 +455,6 @@ public final class GramGlassPill extends FrameLayout {
         GramGlassPill top = new GramGlassPill(activity, TOP), bottom = new GramGlassPill(activity, BOTTOM),
                 search = new GramGlassPill(activity, SEARCH);
         top.setTag(TAG);
-        final Fade fade = new Fade(activity);
-        root.addView(fade, new FrameLayout.LayoutParams(-1, -1));
         FrameLayout.LayoutParams t = new FrameLayout.LayoutParams(-1, (int) (36 * d), Gravity.TOP);
         t.setMargins((int) (10 * d), (int) (34 * d), (int) (58 * d), 0);
         root.addView(top, t);
@@ -537,11 +472,7 @@ public final class GramGlassPill extends FrameLayout {
             @Override public void run() {
                 if (top.isShown() || bottom.isShown()) {
                     capture(root);
-                } else {
-                    media.clear();
-                    fadeTop = -1;
                 }
-                fade.invalidate();
                 root.postDelayed(this, 33);
             }
         });
