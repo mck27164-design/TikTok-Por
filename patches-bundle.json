@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-24T05:21:23",
-  "description": "## [1.0.0-dev.19](https://github.com/mck27164-design/TikTok-Por/compare/v1.0.0-dev.18...v1.0.0-dev.19) (2026-12-24)\n\n### 🐛 Bug Fixes\n\n* union sin linea y barra superior centrada 22 ([e4744d5](https://github.com/mck27164-design/TikTok-Por/commit/e4744d547426040795717270c8d40167ff82e08c))",
-  "download_url": "https://github.com/mck27164-design/TikTok-Por/releases/download/v1.0.0-dev.19/patches-1.0.0-dev.19.mpp",
+  "created_at": "2026-12-24T06:23:15",
+  "description": "## [1.0.0-dev.20](https://github.com/mck27164-design/TikTok-Por/compare/v1.0.0-dev.19...v1.0.0-dev.20) (2026-12-24)\n\n### ✨ New Features\n\n* barra de 3 pildoras y degradado progresivo ([ab430df](https://github.com/mck27164-design/TikTok-Por/commit/ab430df9b46fe2c510e55c462b120693795e4709))",
+  "download_url": "https://github.com/mck27164-design/TikTok-Por/releases/download/v1.0.0-dev.20/patches-1.0.0-dev.20.mpp",
   "signature_download_url": "",
-  "version": "1.0.0-dev.19"
+  "version": "1.0.0-dev.20"
 }
