@@ -1,3 +1,9 @@
+## [1.0.0-dev.22](https://github.com/mck27164-design/TikTok-Por/compare/v1.0.0-dev.21...v1.0.0-dev.22) (2026-12-24)
+
+### 🐛 Bug Fixes
+
+* autor sin parpadeo, follow rojo, sin pildora lateral e iconos ajustados ([4513442](https://github.com/mck27164-design/TikTok-Por/commit/45134427a816173b2484e9b25f8ebcaff0e418f9))
+
 ## [1.0.0-dev.21](https://github.com/mck27164-design/TikTok-Por/compare/v1.0.0-dev.20...v1.0.0-dev.21) (2026-12-24)
 
 ### 🐛 Bug Fixes
