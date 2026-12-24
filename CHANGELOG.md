@@ -1,3 +1,9 @@
+## [1.0.0-dev.26](https://github.com/mck27164-design/TikTok-Por/compare/v1.0.0-dev.25...v1.0.0-dev.26) (2026-12-24)
+
+### 🐛 Bug Fixes
+
+* franja bajo la nav bar y Para ti siempre oscuro ([285de24](https://github.com/mck27164-design/TikTok-Por/commit/285de241361dd747d023e52e94b3e24e923e3d08))
+
 ## [1.0.0-dev.25](https://github.com/mck27164-design/TikTok-Por/compare/v1.0.0-dev.24...v1.0.0-dev.25) (2026-12-24)
 
 ### 🔧 Improvements
