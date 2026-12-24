@@ -1,3 +1,9 @@
+## [1.0.0-dev.7](https://github.com/mck27164-design/TikTok-Por/compare/v1.0.0-dev.6...v1.0.0-dev.7) (2026-12-24)
+
+### 🐛 Bug Fixes
+
+* TextureView, capsula lateral y barra ([3179ace](https://github.com/mck27164-design/TikTok-Por/commit/3179aceeaad4d8289acaa4efc26db1b2595182d1))
+
 ## [1.0.0-dev.6](https://github.com/mck27164-design/TikTok-Por/compare/v1.0.0-dev.5...v1.0.0-dev.6) (2026-12-24)
 
 ### 🐛 Bug Fixes
