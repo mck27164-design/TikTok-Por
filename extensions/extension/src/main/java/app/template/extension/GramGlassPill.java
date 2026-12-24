@@ -78,6 +78,8 @@ public final class GramGlassPill extends FrameLayout {
         "}\n";
 
     private static final int NAV_ID = 0x7f0a4d94, DIVIDER_ID = 0x7f0a0e8d;
+    private static final float LIFT_DP = 6;
+    private static final int SEARCH_ID = 0x7f0a3665, NAME_ID = 0x7f0a8835;
     private static final int TOP = 0, SEARCH = 1, LIVE = 2;
     private static final String TAG = "gram_pill";
     /** Videos y fotos grandes: se dibujan directo desde la GPU, sin copiarlos a memoria. */
@@ -102,6 +104,7 @@ public final class GramGlassPill extends FrameLayout {
         private final boolean frosted;
         private int w, h;
         private boolean light;
+        private final Rect seen = new Rect();
 
         void light(boolean now) {
             if (now == light) return;
@@ -152,7 +155,10 @@ public final class GramGlassPill extends FrameLayout {
                 v.getLocationInWindow(at);
                 if (at[1] >= y + height || at[1] + v.getHeight() * v.getScaleY() <= y - height
                         || at[0] >= x + width || at[0] + v.getWidth() * v.getScaleX() <= x) continue;
+                // Solo la parte que de verdad se ve: la página siguiente está precargada pero recortada
+                if (!v.getGlobalVisibleRect(seen)) continue;
                 c.save();
+                c.clipRect(seen.left - x, seen.top - y, seen.right - x, seen.bottom - y);
                 c.translate(at[0] - x, at[1] - y);
                 drawMedia(c, v);
                 c.restore();
@@ -856,8 +862,11 @@ public final class GramGlassPill extends FrameLayout {
             while (page.getParent() instanceof View
                     && (page.getHeight() < root.getHeight() * 0.6f || page.getWidth() < root.getWidth() * 0.9f))
                 page = (View) page.getParent();
+            // Primero el nombre por su identificador; si no es el del autor, se busca en toda la página
             ArrayList<View> inside = new ArrayList<>();
-            walk(page, inside);
+            View direct = page.findViewById(NAME_ID);
+            if (direct != null && direct.isShown() && matches(direct, who)) inside.add(direct);
+            else walk(page, inside);
             for (View name : inside) {
                 if (!matches(name, who) || name.getWidth() == 0) continue;
                 float[] p = spot(name, page, name);
@@ -988,6 +997,12 @@ public final class GramGlassPill extends FrameLayout {
         return c == null ? "" : c.toString().trim();
     }
 
+    private static int topOf(View v) {
+        int[] at = new int[2];
+        v.getLocationInWindow(at);
+        return at[1];
+    }
+
     private static int area(View v) {
         Rect r = new Rect();
         return v.getGlobalVisibleRect(r) ? r.width() * r.height() : 0;
@@ -1015,7 +1030,7 @@ public final class GramGlassPill extends FrameLayout {
 
     /** Diagnóstico: mantener presionada la píldora de arriba. */
     private static void report(View root, Context c) {
-        StringBuilder out = new StringBuilder("v21 " + social + ", medios " + media.size() + ", barra " + (skin != null)
+        StringBuilder out = new StringBuilder("v23 " + social + ", medios " + media.size() + ", barra " + (skin != null)
                 + ", progreso " + (seek != null) + "\nError: " + c.getSharedPreferences("gram", 0).getString("error", "ninguno") + "\n");
         for (Card card : cards) {
             if (skin != null || !card.name.isShown() || area(card.name) == 0) continue;
@@ -1180,6 +1195,8 @@ public final class GramGlassPill extends FrameLayout {
             }
             skin.cells.clear();
             skin.cells.addAll(cells);
+            // Un poco más arriba, para no pegarse a la navegación del sistema
+            bar.setTranslationY(-LIFT_DP * d);
             int[] edge = new int[2];
             bar.getLocationInWindow(edge);
             feedBottom = edge[1];
@@ -1219,7 +1236,10 @@ public final class GramGlassPill extends FrameLayout {
         if (tabs.size() < 2 || tabs.size() > 10) tabs.clear();
         else strip.setAlpha(0f);
 
-        View lupa = find(root, true, "Buscar", "Search");
+        View lupa = root.findViewById(SEARCH_ID);
+        // El mismo identificador puede estar en una pantalla oculta: se comprueba antes de usarlo
+        if (lupa == null || !lupa.isShown() || area(lupa) == 0 || topOf(lupa) >= root.getHeight() / 5)
+            lupa = find(root, true, "Buscar", "Search");
         ArrayList<View> found = new ArrayList<>(), lives = new ArrayList<>();
         int size = (int) (44 * d), side = (int) (14 * d), y = (int) (30 * d);
         if (lupa != null && !tabs.isEmpty() && !(lupa instanceof TextView && ((TextView) lupa).length() > 0) && lupa.getWidth() < 90 * d) {
