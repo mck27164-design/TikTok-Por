@@ -1,3 +1,9 @@
+## [1.0.0-dev.27](https://github.com/mck27164-design/TikTok-Por/compare/v1.0.0-dev.26...v1.0.0-dev.27) (2026-12-24)
+
+### 🐛 Bug Fixes
+
+* sin corte en el degradado ni contenido bajo la nav bar ([d9a97c0](https://github.com/mck27164-design/TikTok-Por/commit/d9a97c0a7333db1c8d06ef3c7ecdd49229759f3b))
+
 ## [1.0.0-dev.26](https://github.com/mck27164-design/TikTok-Por/compare/v1.0.0-dev.25...v1.0.0-dev.26) (2026-12-24)
 
 ### 🐛 Bug Fixes
