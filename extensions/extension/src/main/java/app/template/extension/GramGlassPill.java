@@ -221,7 +221,7 @@ public final class GramGlassPill extends FrameLayout {
                 if (soften || !clips.containsKey(v)) fadeBottom(v, b, v.getHeight(), root);
             } else if (clips.remove(v) != null) v.setRenderEffect(null);
         }
-        status = "v9, videos: " + frames.size() + ", medios: " + media.size() + ", rellenos: " + clips.size() + ", comentarios: " + sheet;
+        status = "v10, videos: " + frames.size() + ", medios: " + media.size() + ", rellenos: " + clips.size() + ", comentarios: " + sheet;
     }
 
     /** Fotos: se dibujan en pequeño y se busca dónde termina la imagen. */
@@ -519,9 +519,11 @@ public final class GramGlassPill extends FrameLayout {
                     paint.setTextAlign(Paint.Align.CENTER);
                     paint.setTextSize(13 * dp);
                     paint.setFakeBoldText(true);
-                    canvas.drawText(followText(v), getWidth() / 2f,
+                    canvas.drawText(english ? "Follow" : "Seguir", getWidth() / 2f,
                             getHeight() / 2f - (paint.ascent() + paint.descent()) / 2, paint);
-                } else {
+                } else if (mode == SEARCH) {
+                    drawSearch(canvas);
+                } else if (mode != LIVE) {
                     canvas.save();
                     if (mode == RAIL) {
                         // Los iconos se quedan donde estaban: el toque llega al botón original
@@ -532,18 +534,45 @@ public final class GramGlassPill extends FrameLayout {
                         canvas.translate(pad + (i + 0.5f) * cell - v.getWidth() * k / 2,
                                 (getHeight() - v.getHeight() * k) / 2);
                         canvas.scale(k, k);
-                    } else {
-                        // LIVE y lupa: el icono original centrado en su círculo
-                        float k = Math.min(1f, 30 * dp / Math.max(v.getWidth(), v.getHeight()));
-                        canvas.translate((getWidth() - v.getWidth() * k) / 2, (getHeight() - v.getHeight() * k) / 2);
-                        canvas.scale(k, k);
                     }
                     v.draw(canvas);
                     canvas.restore();
                 }
             }
+            if (mode == LIVE) drawLive(canvas);
             glass.invalidate();
             postInvalidateDelayed(33);
+        }
+
+        private void line(float width) {
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(width * dp);
+            paint.setStrokeCap(Paint.Cap.ROUND);
+            paint.setStrokeJoin(Paint.Join.ROUND);
+            paint.setColor(Color.WHITE);
+        }
+
+        private void drawSearch(Canvas canvas) {
+            float cx = getWidth() / 2f - 2 * dp, cy = getHeight() / 2f - 2 * dp;
+            line(2.6f);
+            canvas.drawCircle(cx, cy, 8 * dp, paint);
+            canvas.drawLine(cx + 6 * dp, cy + 6 * dp, cx + 12 * dp, cy + 12 * dp, paint);
+            paint.setStyle(Paint.Style.FILL);
+        }
+
+        /** Tele con la palabra LIVE, como en la referencia. */
+        private void drawLive(Canvas canvas) {
+            float cx = getWidth() / 2f, cy = getHeight() / 2f + 2 * dp;
+            line(2f);
+            canvas.drawRoundRect(cx - 13 * dp, cy - 8 * dp, cx + 13 * dp, cy + 9 * dp, 4 * dp, 4 * dp, paint);
+            canvas.drawLine(cx - 6 * dp, cy - 13 * dp, cx, cy - 8 * dp, paint);
+            canvas.drawLine(cx + 6 * dp, cy - 13 * dp, cx, cy - 8 * dp, paint);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setTextAlign(Paint.Align.CENTER);
+            paint.setTextSize(8.5f * dp);
+            paint.setFakeBoldText(true);
+            canvas.drawText("LIVE", cx, cy + 3.5f * dp, paint);
+            paint.setFakeBoldText(false);
         }
 
         /** «Para ti» con la doble flecha, centrado en la píldora. */
@@ -551,9 +580,9 @@ public final class GramGlassPill extends FrameLayout {
             paint.setStyle(Paint.Style.FILL);
             paint.setColor(Color.WHITE);
             paint.setTextAlign(Paint.Align.LEFT);
-            paint.setTextSize(15 * dp);
+            paint.setTextSize(17 * dp);
             paint.setFakeBoldText(true);
-            float arrows = 9 * dp, gap = 9 * dp;
+            float arrows = 10 * dp, gap = 10 * dp;
             float x = (getWidth() - paint.measureText(text) - gap - arrows) / 2, cy = getHeight() / 2f;
             canvas.drawText(text, x, cy - (paint.ascent() + paint.descent()) / 2, paint);
             x += paint.measureText(text) + gap;
@@ -577,7 +606,7 @@ public final class GramGlassPill extends FrameLayout {
         private long down;
 
         @Override public boolean onTouchEvent(MotionEvent e) {
-            if (targets.isEmpty() || mode == RAIL) return false;
+            if ((targets.isEmpty() && mode != LIVE) || mode == RAIL) return false;
             if (e.getAction() == MotionEvent.ACTION_DOWN) down = e.getEventTime();
             if (e.getAction() != MotionEvent.ACTION_UP) return true;
             if (mode == TOP && e.getEventTime() - down > 700) {
@@ -599,7 +628,10 @@ public final class GramGlassPill extends FrameLayout {
             }
             if (mode == TOP) {
                 menu.open(targets, GramGlassPill.this);
-            } else if (mode == SEARCH || mode == LIVE || mode == FOLLOW) {
+            } else if (mode == LIVE) {
+                if (!targets.isEmpty() && label(targets.get(0)).equalsIgnoreCase("LIVE")) click(targets.get(0));
+                else openLive(getContext());
+            } else if (mode == SEARCH || mode == FOLLOW) {
                 click(targets.get(0));
             } else {
                 float pad = mode == BOTTOM ? 3 * dp : 0;
@@ -777,6 +809,14 @@ public final class GramGlassPill extends FrameLayout {
             } else if (is(v, "stem", "cien")) { // matraz
                 p.moveTo(-3, -9); p.lineTo(3, -9);
                 p.moveTo(-2, -9); p.lineTo(-2, -3); p.lineTo(-7, 8); p.lineTo(7, 8); p.lineTo(2, -3); p.lineTo(2, -9);
+            } else if (is(v, "drama")) { // video
+                p.addRoundRect(-9, -8, 9, 8, 4, 4, Path.Direction.CW);
+                p.moveTo(-3, -4); p.lineTo(4, 0); p.lineTo(-3, 4); p.close();
+            } else if (is(v, "communit", "comunidad")) { // grupo
+                p.addCircle(0, -4, 3.5f, Path.Direction.CW);
+                p.addCircle(-7, 4, 2.5f, Path.Direction.CW);
+                p.addCircle(7, 4, 2.5f, Path.Direction.CW);
+                p.addRoundRect(-3, 3, 3, 9, 2, 2, Path.Direction.CW);
             } else { // lugar u otras
                 p.moveTo(0, 9); p.cubicTo(-10, -1, -7, -9, 0, -9); p.cubicTo(7, -9, 10, -1, 0, 9);
                 p.addCircle(0, -2, 2.5f, Path.Direction.CW);
@@ -810,9 +850,20 @@ public final class GramGlassPill extends FrameLayout {
 
     private static Menu menu;
 
-    private static String followText(View v) {
-        String s = label(v).toLowerCase(java.util.Locale.ROOT);
-        return s.contains("follow") ? "Follow" : "Seguir";
+    private static boolean english;
+
+    /** Abre la sección LIVE con los enlaces internos de TikTok. */
+    private static void openLive(Context c) {
+        for (String link : new String[] {"snssdk1233://live/container", "aweme://live/container"}) {
+            try {
+                c.startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,
+                        android.net.Uri.parse(link)).setPackage(c.getPackageName()));
+                return;
+            } catch (RuntimeException e) {
+                // Se prueba el siguiente
+            }
+        }
+        Toast.makeText(c, "No se pudo abrir LIVE", Toast.LENGTH_SHORT).show();
     }
 
     // ---------- autor abajo a la izquierda y píldora lateral ----------
@@ -825,7 +876,6 @@ public final class GramGlassPill extends FrameLayout {
 
     private static final String LIKE = "(?s).*(me gusta|\\blikes?\\b).*";
     private static final String SHARE = "(?s).*(compartir|\\bshare).*";
-    private static final String ACTION = "(?s).*(me gusta|\\blikes?\\b|comentar|\\bcomments?\\b|favorit|compartir|\\bshare).*";
 
     /** Avatar redondo y nombre, como el bloque del canal de la referencia. */
     private static final class Author extends View {
@@ -887,21 +937,11 @@ public final class GramGlassPill extends FrameLayout {
                 walk(((ViewGroup) v).getChildAt(i), out);
     }
 
-    /** Descripciones de la vista y de todo lo que contiene. */
-    private static String about(View v) {
-        ArrayList<View> all = new ArrayList<>();
-        walk(v, all);
-        StringBuilder out = new StringBuilder();
-        for (View x : all)
-            if (x.getContentDescription() != null) out.append(x.getContentDescription()).append(' ');
-        return out.toString().toLowerCase(java.util.Locale.ROOT);
-    }
-
     /** TikTok puede ocultar su interfaz bajando la opacidad de un contenedor. */
     private static boolean faded(View v) {
         for (ViewParent p = v.getParent(); p instanceof View; p = p.getParent())
             // La opacidad 0 que ponemos nosotros no cuenta: si no, parpadearía
-            if (((View) p).getAlpha() < 0.5f && p != authorItem && (rail == null || !rail.targets.contains(p)))
+            if (((View) p).getAlpha() < 0.05f && p != authorItem && (rail == null || !rail.targets.contains(p)))
                 return true;
         return false;
     }
@@ -921,79 +961,105 @@ public final class GramGlassPill extends FrameLayout {
         return out;
     }
 
+    /** Sube hasta la casilla de la columna que contiene el botón. */
+    private static View slot(View v, View root) {
+        while (v.getParent() instanceof View) {
+            View p = (View) v.getParent();
+            if (p.getWidth() >= root.getWidth() * 0.3f || p.getHeight() >= root.getHeight() * 0.1f) break;
+            v = p;
+        }
+        return v;
+    }
+
+    private static int top(View v) {
+        int[] at = new int[2];
+        v.getLocationInWindow(at);
+        return at[1];
+    }
+
     private static void updateSocial(ViewGroup root, boolean active) {
         float d = root.getResources().getDisplayMetrics().density;
-        ArrayList<View> actions = new ArrayList<>(), cells = new ArrayList<>(), follows = new ArrayList<>();
-        ArrayList<View> all = new ArrayList<>();
+        ArrayList<View> actions = new ArrayList<>(), hidden = new ArrayList<>(), all = new ArrayList<>();
         if (active) walk(root, all);
-        ViewGroup column = null;
-        ArrayList<View> likes = rightSide(all, root, LIKE);
-        if (!likes.isEmpty())
-            for (View share : rightSide(all, root, SHARE)) {
-                ViewGroup c = common(likes.get(0), share);
-                if (c != null && c.getWidth() < root.getWidth() * 0.4f) {
-                    column = c;
+        ArrayList<View> likes = rightSide(all, root, LIKE), shares = rightSide(all, root, SHARE);
+
+        // Las casillas van de «me gusta» a «compartir»; favoritos no tiene descripción y cae en medio
+        View like = null, share = null;
+        if (!likes.isEmpty()) {
+            like = slot(likes.get(0), root);
+            for (View v : shares) {
+                View s = slot(v, root);
+                int gap = top(s) - top(like);
+                if (gap > 0 && gap < root.getHeight() * 0.45f) {
+                    share = s;
                     break;
                 }
             }
-        if (column != null)
-            for (int i = 0; i < column.getChildCount(); i++) {
-                View child = column.getChildAt(i);
-                if (child.getVisibility() == View.VISIBLE && child.getHeight() > 0) cells.add(child);
-            }
-        sortBy(cells, 1);
-        View item = null;
-        for (int i = 0; i < cells.size(); i++) {
-            if (about(cells.get(i)).matches(ACTION)) actions.add(cells.get(i));
-            else if (actions.isEmpty() && cells.get(i).getHeight() > 30 * d) item = cells.get(i);
         }
-        if (actions.size() < 3) actions.clear();
-
-        int[] at = new int[2], base = new int[2];
-        root.getLocationInWindow(base);
-        railAnchor = null;
-        if (!actions.isEmpty()) {
-            View first = actions.get(0), last = actions.get(actions.size() - 1);
-            first.getLocationInWindow(at);
-            int top = at[1] - (int) (6 * d), center = at[0] + first.getWidth() / 2;
-            last.getLocationInWindow(at);
-            int w = (int) (54 * d);
-            setBounds(rail, center - base[0] - w / 2, top - base[1], w, at[1] + last.getHeight() - top + (int) (6 * d));
-            railAnchor = first;
-            first.getLocationInWindow(at);
-            railY = at[1];
-        }
-        rail.setTranslationY(0);
-        rail.show(actions);
-
-        // Autor: hace falta la foto de la columna y un nombre que coincida con su descripción
-        View face = null, name = null, button = null;
-        if (item != null && !actions.isEmpty()) {
-            String info = about(item);
-            ArrayList<View> inside = new ArrayList<>();
-            walk(item, inside);
-            for (View v : inside) {
-                boolean square = v.getWidth() > 28 * d && Math.abs(v.getWidth() - v.getHeight()) < 4 * d;
-                if (square && v instanceof ImageView && (face == null || v.getWidth() > face.getWidth())) face = v;
-                String t = label(v).toLowerCase(java.util.Locale.ROOT);
-                if ((t.startsWith("seguir") || t.startsWith("follow")) && v.getWidth() < item.getWidth() * 0.7f)
-                    button = v;
+        if (share != null) {
+            int from = top(like), to = top(share);
+            for (View v : all) {
+                if (v.getClass() != like.getClass() || v.getWidth() >= root.getWidth() * 0.3f
+                        || v.getHeight() >= root.getHeight() * 0.1f || area(v) == 0) continue;
+                int[] at = new int[2];
+                v.getLocationInWindow(at);
+                if (at[0] + v.getWidth() / 2 > root.getWidth() * 0.75f && at[1] >= from - 2 && at[1] <= to + 2)
+                    actions.add(v);
             }
+            sortBy(actions, 1);
+        }
+
+        // La foto es la vista «Perfil de X» justo encima de «me gusta»
+        View face = null, item = null, name = null, button = null;
+        String who = "";
+        if (!actions.isEmpty())
+            for (View v : rightSide(all, root, "(?s).*(profile|perfil).*")) {
+                int gap = top(like) - top(v);
+                if (gap <= 0 || gap > root.getHeight() * 0.2f || v.getWidth() > root.getWidth() * 0.3f) continue;
+                String info = v.getContentDescription().toString().toLowerCase(java.util.Locale.ROOT).trim();
+                english = info.contains("profile");
+                who = info.replaceAll("(['’]s)? profile$", "").replaceAll("^(foto de )?perfil de ", "").trim();
+                face = v;
+                item = slot(v, root);
+                break;
+            }
+        if (face != null) {
             for (View v : all) {
                 if (!(v instanceof TextView) || area(v) == 0 || faded(v)) continue;
+                int[] at = new int[2];
                 v.getLocationInWindow(at);
-                if (at[0] > root.getWidth() / 2 || at[1] < root.getHeight() * 0.45f) continue;
+                int gap = at[1] - top(like);
+                if (at[0] > root.getWidth() / 2 || gap < 0 || gap > root.getHeight() * 0.45f) continue;
                 String t = label(v).split("[·\n]")[0].trim().toLowerCase(java.util.Locale.ROOT);
-                if (t.length() > 1 && t.length() < 40 && info.contains(t)) {
+                if (t.length() > 0 && (t.equals(who) || (t.length() > 2 && who.startsWith(t)))) {
                     name = v;
                     break;
                 }
             }
+            // El «+» de seguir es el icono que va debajo de la foto
+            ArrayList<View> inside = new ArrayList<>();
+            walk(item, inside);
+            for (View v : inside)
+                if (v.getClass().getSimpleName().equals("TuxIconView") && v.getAlpha() > 0 && v.getWidth() > 0
+                        && ((View) v.getParent()).getAlpha() > 0) button = v;
         }
-        social = "columna " + (column != null) + ", acciones " + actions.size() + ", foto " + (face != null)
-                + ", nombre " + (name != null) + ", seguir " + (button != null);
+        social = "likes " + likes.size() + ", shares " + shares.size() + ", acciones " + actions.size()
+                + ", foto " + (face != null) + ", nombre " + (name != null) + ", seguir " + (button != null);
 
-        ArrayList<View> hidden = follows;
+        int[] at = new int[2], base = new int[2];
+        root.getLocationInWindow(base);
+        railAnchor = null;
+        if (actions.size() >= 3) {
+            View first = actions.get(0), last = actions.get(actions.size() - 1);
+            first.getLocationInWindow(at);
+            int from = at[1] - (int) (6 * d), center = at[0] + first.getWidth() / 2, w = (int) (54 * d);
+            railAnchor = first;
+            railY = at[1];
+            setBounds(rail, center - base[0] - w / 2, from - base[1], w, top(last) + last.getHeight() - from + (int) (6 * d));
+        } else actions.clear();
+        rail.setTranslationY(0);
+        rail.show(actions);
+
         nameAnchor = null;
         if (face != null && name != null) {
             TextView text = (TextView) name;
@@ -1006,12 +1072,12 @@ public final class GramGlassPill extends FrameLayout {
             int cy = at[1] - base[1] + name.getHeight() / 2 - (int) (10 * d);
             int left = (int) (12 * d), width = (int) (48 * d) + textWidth;
             setBounds(author, left, cy - (int) (20 * d), width, (int) (40 * d));
-            item.setAlpha(0f);
             if (authorItem != null && authorItem != item) authorItem.setAlpha(1f);
             authorItem = item;
+            item.setAlpha(0f);
             author.set(face, name);
             if (button != null) {
-                setBounds(follow, left + width + (int) (10 * d), cy - (int) (15 * d), (int) (68 * d), (int) (30 * d));
+                setBounds(follow, left + width + (int) (10 * d), cy - (int) (16 * d), (int) (76 * d), (int) (32 * d));
                 hidden.add(button);
             }
         } else {
@@ -1265,10 +1331,11 @@ public final class GramGlassPill extends FrameLayout {
         setBounds(live, side, y, size, size);
         setBounds(search, root.getWidth() - side - size, y, size, size);
         live.show(lives);
+        live.setVisibility(tabs.isEmpty() ? View.GONE : View.VISIBLE);
         search.show(found);
         if (!tabs.isEmpty()) {
             Paint text = new Paint();
-            text.setTextSize(15 * d);
+            text.setTextSize(17 * d);
             text.setFakeBoldText(true);
             int w = Math.max((int) (140 * d), (int) (text.measureText(label(current(tabs))) + 62 * d));
             setBounds(top, (root.getWidth() - w) / 2, y, w, size);
