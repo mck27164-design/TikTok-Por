@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-24T01:59:26",
-  "description": "## [1.0.0-dev.5](https://github.com/mck27164-design/TikTok-Por/compare/v1.0.0-dev.4...v1.0.0-dev.5) (2026-12-24)\n\n### 🐛 Bug Fixes\n\n* captura de video, franja negra y diagnostico ([16497c6](https://github.com/mck27164-design/TikTok-Por/commit/16497c6ccba035d118c4f0ba3dd7bb725dfbd0c1))",
-  "download_url": "https://github.com/mck27164-design/TikTok-Por/releases/download/v1.0.0-dev.5/patches-1.0.0-dev.5.mpp",
+  "created_at": "2026-12-24T02:09:51",
+  "description": "## [1.0.0-dev.6](https://github.com/mck27164-design/TikTok-Por/compare/v1.0.0-dev.5...v1.0.0-dev.6) (2026-12-24)\n\n### 🐛 Bug Fixes\n\n* captura de video, franja negra y diagnostico ([fcf4ac9](https://github.com/mck27164-design/TikTok-Por/commit/fcf4ac93c3df5492d6f480048d99bd78c3591264))",
+  "download_url": "https://github.com/mck27164-design/TikTok-Por/releases/download/v1.0.0-dev.6/patches-1.0.0-dev.6.mpp",
   "signature_download_url": "",
-  "version": "1.0.0-dev.5"
+  "version": "1.0.0-dev.6"
 }
