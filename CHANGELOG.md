@@ -1,3 +1,9 @@
+## [1.0.0-dev.8](https://github.com/mck27164-design/TikTok-Por/compare/v1.0.0-dev.7...v1.0.0-dev.8) (2026-12-24)
+
+### 🐛 Bug Fixes
+
+* estilo de referencia, sin relleno ni capsula lateral ([919e5a7](https://github.com/mck27164-design/TikTok-Por/commit/919e5a787260aa6d4e9f6a8bad9f82fd05598049))
+
 ## [1.0.0-dev.7](https://github.com/mck27164-design/TikTok-Por/compare/v1.0.0-dev.6...v1.0.0-dev.7) (2026-12-24)
 
 ### 🐛 Bug Fixes
