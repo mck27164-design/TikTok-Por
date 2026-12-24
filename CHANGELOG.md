@@ -1,3 +1,9 @@
+## [1.0.0-dev.12](https://github.com/mck27164-design/TikTok-Por/compare/v1.0.0-dev.11...v1.0.0-dev.12) (2026-12-24)
+
+### 🐛 Bug Fixes
+
+* degradado integrado y sin video siguiente ([3bfd436](https://github.com/mck27164-design/TikTok-Por/commit/3bfd4363458d28c87e14d49a9c2fda4061f1919b))
+
 ## [1.0.0-dev.11](https://github.com/mck27164-design/TikTok-Por/compare/v1.0.0-dev.10...v1.0.0-dev.11) (2026-12-24)
 
 ### 🐛 Bug Fixes
