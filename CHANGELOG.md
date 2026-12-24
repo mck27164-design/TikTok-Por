@@ -1,3 +1,9 @@
+## [1.0.0-dev.28](https://github.com/mck27164-design/TikTok-Por/compare/v1.0.0-dev.27...v1.0.0-dev.28) (2026-12-24)
+
+### 🐛 Bug Fixes
+
+* publicar v21 ([dd02c4d](https://github.com/mck27164-design/TikTok-Por/commit/dd02c4da7ae53456081051cb3d0c1e326aa2fb72))
+
 ## [1.0.0-dev.27](https://github.com/mck27164-design/TikTok-Por/compare/v1.0.0-dev.26...v1.0.0-dev.27) (2026-12-24)
 
 ### 🐛 Bug Fixes
