@@ -1,3 +1,9 @@
+## [1.0.0-dev.10](https://github.com/mck27164-design/TikTok-Por/compare/v1.0.0-dev.9...v1.0.0-dev.10) (2026-12-24)
+
+### 🐛 Bug Fixes
+
+* liquid glass shader original ([845e1a8](https://github.com/mck27164-design/TikTok-Por/commit/845e1a846d9afe550a15a790f0da4f2be89b0c88))
+
 ## [1.0.0-dev.9](https://github.com/mck27164-design/TikTok-Por/compare/v1.0.0-dev.8...v1.0.0-dev.9) (2026-12-24)
 
 ### 🐛 Bug Fixes
