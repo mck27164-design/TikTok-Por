@@ -1,3 +1,9 @@
+## [1.0.0-dev.2](https://github.com/mck27164-design/TikTok-Por/compare/v1.0.0-dev.1...v1.0.0-dev.2) (2026-12-24)
+
+### 🐛 Bug Fixes
+
+* pildoras completas ([ec96ee7](https://github.com/mck27164-design/TikTok-Por/commit/ec96ee796ec992400018c78f0c34f929276562a8))
+
 ## 1.0.0-dev.1 (2026-12-24)
 
 ### ✨ New Features
