@@ -1,3 +1,9 @@
+## [1.0.0-dev.3](https://github.com/mck27164-design/TikTok-Por/compare/v1.0.0-dev.2...v1.0.0-dev.3) (2026-12-24)
+
+### 🐛 Bug Fixes
+
+* rediseno glass ([f658db8](https://github.com/mck27164-design/TikTok-Por/commit/f658db889f9fcafd8eba6484f6f646eb92731eef))
+
 ## [1.0.0-dev.2](https://github.com/mck27164-design/TikTok-Por/compare/v1.0.0-dev.1...v1.0.0-dev.2) (2026-12-24)
 
 ### 🐛 Bug Fixes
