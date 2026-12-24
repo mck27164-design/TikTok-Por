@@ -1,3 +1,9 @@
+## [1.0.0-dev.18](https://github.com/mck27164-design/TikTok-Por/compare/v1.0.0-dev.17...v1.0.0-dev.18) (2026-12-24)
+
+### 🐛 Bug Fixes
+
+* difuminado suave, comentarios y barra superior ([0e0bdc1](https://github.com/mck27164-design/TikTok-Por/commit/0e0bdc1c314dfb11491059a06ce22ba08132f004))
+
 ## [1.0.0-dev.17](https://github.com/mck27164-design/TikTok-Por/compare/v1.0.0-dev.16...v1.0.0-dev.17) (2026-12-24)
 
 ### 🔧 Improvements
