@@ -1,3 +1,9 @@
+## [1.0.0-dev.17](https://github.com/mck27164-design/TikTok-Por/compare/v1.0.0-dev.16...v1.0.0-dev.17) (2026-12-24)
+
+### 🔧 Improvements
+
+* relleno mas ligero, menos tapado y sin franja al deslizar ([9f39789](https://github.com/mck27164-design/TikTok-Por/commit/9f3978928e7924a2778ebfe5bae5cf756338ed0b))
+
 ## [1.0.0-dev.16](https://github.com/mck27164-design/TikTok-Por/compare/v1.0.0-dev.15...v1.0.0-dev.16) (2026-12-24)
 
 ### 🐛 Bug Fixes
