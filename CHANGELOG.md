@@ -1,3 +1,9 @@
+## [1.0.0-dev.23](https://github.com/mck27164-design/TikTok-Por/compare/v1.0.0-dev.22...v1.0.0-dev.23) (2026-12-24)
+
+### ✨ New Features
+
+* interfaz nativa, degradado en GPU y progreso curvo ([41564fa](https://github.com/mck27164-design/TikTok-Por/commit/41564fab9e8ea20f9b50a78cc06cb3e4fcec1945))
+
 ## [1.0.0-dev.22](https://github.com/mck27164-design/TikTok-Por/compare/v1.0.0-dev.21...v1.0.0-dev.22) (2026-12-24)
 
 ### 🐛 Bug Fixes
