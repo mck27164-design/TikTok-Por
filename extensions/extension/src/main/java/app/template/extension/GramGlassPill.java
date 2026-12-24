@@ -94,9 +94,10 @@ public final class GramGlassPill extends FrameLayout {
         "uniform shader soft;\n" +
         "uniform float height;\n" +
         "uniform float len;\n" +
+        "uniform float gain;\n" +
         "half4 main(float2 p) {\n" +
         "  float t = clamp((p.y - height) / len, 0.0, 1.0);\n" +
-        "  half3 c = soft.eval(p).rgb * mix(1.0, 0.4, smoothstep(0.0, 1.0, t));\n" +
+        "  half3 c = soft.eval(p).rgb * gain * mix(1.0, 0.4, smoothstep(0.0, 1.0, t));\n" +
         "  c += (fract(sin(dot(p, float2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;\n" +
         "  return half4(c, 1.0);\n" +
         "}\n";
@@ -112,6 +113,9 @@ public final class GramGlassPill extends FrameLayout {
     private static final Paint belowPaint = new Paint();
     static { if (android.os.Build.VERSION.SDK_INT >= 29) belowPaint.setBlendMode(BlendMode.LIGHTEN); }
     private static final Paint smooth = new Paint(Paint.FILTER_BITMAP_FLAG);
+    /** TikTok sombrea el video: el relleno se atenúa igual. Se corrige midiendo la pantalla. */
+    private static float gain = 0.955f;
+    private static long measured;
 
     private static final int TOP = 0, BOTTOM = 1, RAIL = 2, SEARCH = 3;
     private static final String TAG = "gram_pill";
@@ -180,7 +184,7 @@ public final class GramGlassPill extends FrameLayout {
         }
         softs.keySet().retainAll(media);
         for (View m : media) fadeBottom(m, root);
-        status = "videos: " + frames.size() + ", medios: " + media.size() + ", desvanecidos: " + faded.size();
+        status = "videos: " + frames.size() + ", medios: " + media.size() + ", desvanecidos: " + faded.size() + ", brillo: " + gain;
     }
 
     /** Videos que dejan franja negra debajo. Por tamaño, no por posición: vale al deslizar. */
@@ -256,6 +260,51 @@ public final class GramGlassPill extends FrameLayout {
         faded.put(v, true);
     }
 
+    /** Copia unas filas de la pantalla a cada lado de la unión y ajusta el brillo del relleno. */
+    private static void measureSeam(Window window, View root) {
+        long now = android.os.SystemClock.uptimeMillis();
+        if (now - measured < 300) return;
+        for (View v : softs.keySet()) {
+            if (pageBottom(v) < feedBottom - 2) continue; // deslizando: no medir
+            int[] at = new int[2];
+            v.getLocationInWindow(at);
+            int end = Math.round(at[1] + v.getHeight() * v.getScaleY());
+            if (end - 10 < 0 || end + 8 > root.getHeight()) continue;
+            measured = now;
+            final Bitmap strip = Bitmap.createBitmap((int) (root.getWidth() * 0.8f), 18, Bitmap.Config.ARGB_8888);
+            try {
+                PixelCopy.request(window, new Rect(0, end - 10, strip.getWidth(), end + 8), strip, result -> {
+                    if (result == PixelCopy.SUCCESS) adjust(strip);
+                }, new Handler(Looper.getMainLooper()));
+            } catch (IllegalArgumentException ignored) {
+                // La ventana aún no tiene superficie
+            }
+            return;
+        }
+    }
+
+    private static void adjust(Bitmap strip) {
+        float[] ratios = new float[strip.getWidth() / 4];
+        int n = 0;
+        for (int i = 0; i < ratios.length; i++) {
+            float above = 0, under = 0;
+            for (int y = 0; y < 4; y++) {
+                above += light(strip.getPixel(i * 4, 2 + y));
+                under += light(strip.getPixel(i * 4, 12 + y));
+            }
+            if (under > 80) ratios[n++] = above / under;
+        }
+        if (n < 30) return; // demasiado oscuro para medir
+        java.util.Arrays.sort(ratios, 0, n);
+        float ratio = ratios[n / 2]; // la mediana ignora textos e iconos
+        if (ratio < 0.7f || ratio > 1.3f) return;
+        gain = Math.max(0.85f, Math.min(1f, gain * (1 + (ratio - 1.01f) * 0.4f)));
+    }
+
+    private static float light(int c) {
+        return Color.red(c) * 0.3f + Color.green(c) * 0.6f + Color.blue(c) * 0.1f;
+    }
+
     private static void clearEffects() {
         for (View v : faded.keySet()) v.setRenderEffect(null);
         faded.clear();
@@ -296,6 +345,7 @@ public final class GramGlassPill extends FrameLayout {
             if (below == null) below = new RuntimeShader(BELOW_AGSL);
             below.setFloatUniform("height", v.getHeight());
             below.setFloatUniform("len", len);
+            below.setFloatUniform("gain", gain);
             below.setInputShader("soft", softShader(v, soft));
             belowPaint.setShader(below);
             canvas.save();
@@ -629,6 +679,27 @@ public final class GramGlassPill extends FrameLayout {
             place(search, lupa, root, (int) (44 * d), (int) (44 * d));
         }
         search.show(found);
+
+        if (lupa != null && !tabs.isEmpty()) {
+            FrameLayout.LayoutParams s = (FrameLayout.LayoutParams) search.getLayoutParams();
+            int side = root.getWidth() - s.leftMargin - s.width;
+            setBounds(top, side, s.topMargin, s.leftMargin - (int) (8 * d) - side, s.height);
+            hideLeftEdge(root, root.getWidth(), s.topMargin, s.topMargin + s.height);
+        }
+    }
+
+    /** El icono de LIVE asomaba por la izquierda de la píldora. */
+    private static void hideLeftEdge(View v, int screen, int from, int to) {
+        if (!v.isShown() || v instanceof GramGlassPill || v instanceof Fade) return;
+        if (v instanceof ViewGroup && ((ViewGroup) v).getChildCount() > 0) {
+            for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++)
+                hideLeftEdge(((ViewGroup) v).getChildAt(i), screen, from, to);
+            return;
+        }
+        Rect r = new Rect();
+        if (v.getGlobalVisibleRect(r) && r.right <= screen * 0.1f && r.centerY() > from && r.centerY() < to
+                && v.getHeight() < (to - from) * 1.5f)
+            v.setAlpha(0f);
     }
 
     private static void place(View glass, View over, View root, int w, int h) {
@@ -700,6 +771,7 @@ public final class GramGlassPill extends FrameLayout {
             @Override public void run() {
                 if (top.isShown() || bottom.isShown()) {
                     capture(root);
+                    measureSeam(activity.getWindow(), root);
                 } else {
                     media.clear();
                     clearEffects();
