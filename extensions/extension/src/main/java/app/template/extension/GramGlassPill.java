@@ -72,7 +72,7 @@ public final class GramGlassPill extends FrameLayout {
     private static final int TOP = 0, SEARCH = 1, LIVE = 2;
     private static final String TAG = "gram_pill";
     /** Alto de la transición sobre el video y distancia en la que termina de oscurecer. */
-    private static final float BAND_DP = 56, SPAN_DP = 130, BLUR_DP = 22;
+    private static final float BAND_DP = 56, SPAN_DP = 170, BLUR_DP = 22;
     /** El relleno va desenfocado, así que basta con 1/16 de los píxeles. */
     private static final int SHRINK = 4;
 
@@ -92,7 +92,7 @@ public final class GramGlassPill extends FrameLayout {
         "uniform float dark;\n" +
         "half4 main(float2 p) {\n" +
         "  float a = smoothstep(0.0, solid, p.y);\n" +
-        "  float k = mix(1.0, 0.3, smoothstep(0.0, dark, p.y));\n" +
+        "  float k = mix(1.0, 0.6, smoothstep(0.0, dark, p.y));\n" +
         "  half n = (fract(sin(dot(p, float2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;\n" +
         "  half3 c = img.eval(p).rgb * k + n;\n" +
         "  return half4(c * a, a);\n" +
@@ -222,6 +222,13 @@ public final class GramGlassPill extends FrameLayout {
         private final RuntimeShader shader = new RuntimeShader(AGSL);
         private final boolean frosted;
         private int w, h;
+        private boolean light;
+
+        void light(boolean now) {
+            if (now == light) return;
+            light = now;
+            w = 0; // obliga a rehacer el efecto
+        }
 
         Lens(boolean frosted) { this.frosted = frosted; }
 
@@ -242,7 +249,7 @@ public final class GramGlassPill extends FrameLayout {
             shader.setFloatUniform("thickness", (frosted ? 11 : 9) * dp);
             shader.setFloatUniform("refract_index", 1.5f);
             shader.setFloatUniform("refract_intensity", frosted ? 0.75f : 0.48f);
-            float a = frosted ? 0.40f : 0.54f, gray = (frosted ? 32f : 30f) / 255f * a;
+            float a = light ? 0.62f : frosted ? 0.40f : 0.54f, gray = (light ? 246f : frosted ? 32f : 30f) / 255f * a;
             shader.setFloatUniform("foreground_color_premultiplied", gray, gray, gray, a);
             ColorMatrix saturation = new ColorMatrix();
             saturation.setSaturation(frosted ? 1.2f : 1.15f);
@@ -263,7 +270,7 @@ public final class GramGlassPill extends FrameLayout {
             if (width <= 0 || height <= 0 || !canvas.isHardwareAccelerated()) return;
             size(width, height, dp);
             RecordingCanvas c = node.beginRecording();
-            c.drawColor(0xFF101010);
+            c.drawColor(light ? 0xFFFFFFFF : 0xFF101010);
             int[] at = new int[2];
             for (View v : media) {
                 v.getLocationInWindow(at);
@@ -298,6 +305,15 @@ public final class GramGlassPill extends FrameLayout {
             this.bar = bar;
             original = bar.getBackground();
             bar.setBackground(this);
+        }
+
+        /** TikTok tiene su propio tema: los títulos oscuros indican el claro. */
+        private boolean light() {
+            ArrayList<View> text = new ArrayList<>();
+            for (View cell : cells) labels(cell, text);
+            if (text.isEmpty()) return false;
+            int color = ((TextView) text.get(text.size() - 1)).getCurrentTextColor();
+            return Color.luminance(color) < 0.4f;
         }
 
         /** 0 = completa con títulos, 1 = compacta solo con iconos. */
@@ -365,16 +381,41 @@ public final class GramGlassPill extends FrameLayout {
             bar.getLocationInWindow(at);
             canvas.save();
             canvas.clipRect(0, 0, bar.getWidth(), bar.getHeight());
-            canvas.drawColor(0xFF000000);
+            boolean feed = home || behind == null;
+            boolean light = !feed && light();
+            canvas.drawColor(light ? 0xFFFFFFFF : 0xFF000000);
+            if (!feed && back.hasDisplayList()) {
+                // Perfil, mensajes...: la página continúa reflejada bajo la barra
+                behind.getLocationInWindow(page);
+                back.setPivotY(0);
+                back.setScaleY(-1);
+                canvas.save();
+                canvas.translate(page[0] - at[0], at[1] - page[1]);
+                canvas.drawRenderNode(back);
+                canvas.restore();
+            } else {
+                // Videos y fotos: lo que termina justo encima, también reflejado
+                canvas.save();
+                canvas.scale(1, -1);
+                for (View m : media) {
+                    m.getLocationInWindow(cell);
+                    canvas.save();
+                    canvas.translate(cell[0] - at[0], cell[1] - at[1]);
+                    drawMedia(canvas, m);
+                    canvas.restore();
+                }
+                canvas.restore();
+            }
             for (Fill f : fills) f.drawAt(canvas, at[0], at[1]);
             canvas.restore();
+            lens.light(light);
             RectF pill = new RectF(margin(dp), 0, bar.getWidth() - margin(dp), bar.getHeight());
             canvas.save();
             canvas.translate(pill.left, pill.top);
             int x = at[0] + (int) pill.left, y = at[1] + (int) pill.top;
             RenderNode mirror = null;
             int mx = 0, my = 0;
-            if (behind != null && back.hasDisplayList()) {
+            if (!feed && back.hasDisplayList()) {
                 // Reflejo de lo que queda justo encima de la píldora
                 behind.getLocationInWindow(page);
                 mirror = back;
@@ -386,7 +427,7 @@ public final class GramGlassPill extends FrameLayout {
             lens.draw(canvas, x, y, (int) pill.width(), (int) pill.height(), dp, mirror, mx, my);
             canvas.restore();
             paint.setStyle(Paint.Style.FILL);
-            paint.setColor(0x30FFFFFF);
+            paint.setColor(light ? 0x14000000 : 0x30FFFFFF);
             float half = slot(dp) / 2;
             for (View v : cells) {
                 if (!selected(v)) continue;
@@ -1103,13 +1144,31 @@ public final class GramGlassPill extends FrameLayout {
 
     /** Diagnóstico: mantener presionada la píldora de arriba. */
     private static void report(View root, Context c) {
-        StringBuilder out = new StringBuilder("v15 " + social + ", medios " + media.size() + ", barra " + (skin != null)
+        StringBuilder out = new StringBuilder("v17 " + social + ", medios " + media.size() + ", barra " + (skin != null)
                 + ", progreso " + (seek != null) + "\nError: " + c.getSharedPreferences("gram", 0).getString("error", "ninguno") + "\n");
         for (Card card : cards) {
-            if (!card.name.isShown() || area(card.name) == 0) continue;
+            if (skin != null || !card.name.isShown() || area(card.name) == 0) continue;
             View v = card.name;
             for (int level = 0; level < 3 && v.getParent() instanceof ViewGroup; level++) v = (View) v.getParent();
             tree(v, 0, out);
+        }
+        if (skin != null) {
+            View v = skin.bar;
+            for (int level = 0; level < 4 && v.getParent() instanceof ViewGroup; level++) {
+                ViewGroup p = (ViewGroup) v.getParent();
+                out.append("Barra ").append(level).append(": ").append(p.getClass().getName()).append(' ')
+                   .append(p.getHeight()).append(" pad ").append(p.getPaddingBottom()).append('\n');
+                for (int i = 0; i < p.getChildCount(); i++) {
+                    View x = p.getChildAt(i);
+                    ViewGroup.LayoutParams lp = x.getLayoutParams();
+                    out.append(i == p.indexOfChild(v) ? "* " : "  ").append(x.getClass().getSimpleName())
+                       .append(" y=").append(x.getTop()).append(" h=").append(x.getHeight()).append('/')
+                       .append(lp == null ? 0 : lp.height).append(" mb=")
+                       .append(lp instanceof ViewGroup.MarginLayoutParams ? ((ViewGroup.MarginLayoutParams) lp).bottomMargin : 0)
+                       .append(x.getVisibility() == View.VISIBLE ? "" : " oculto").append('\n');
+                }
+                v = p;
+            }
         }
         texts(root, root, out);
         ((android.content.ClipboardManager) c.getSystemService(Context.CLIPBOARD_SERVICE))
@@ -1274,6 +1333,7 @@ public final class GramGlassPill extends FrameLayout {
             live.show(none);
             live.setVisibility(View.GONE);
             menu.close();
+            home = false;
             return;
         }
         ArrayList<View> tabs = new ArrayList<>();
@@ -1315,6 +1375,8 @@ public final class GramGlassPill extends FrameLayout {
             int w = Math.max((int) (140 * d), (int) (text.measureText(label(current(tabs))) + 62 * d));
             setBounds(top, (root.getWidth() - w) / 2, y, w, size);
         } else menu.close();
+        home = !tabs.isEmpty();
+        if (home) shrink(0);
         top.show(tabs);
     }
 
@@ -1401,6 +1463,7 @@ public final class GramGlassPill extends FrameLayout {
 
     private static boolean searching, finger;
     private static int passes;
+    private static boolean home;
     private static final ArrayList<View> drawnMedia = new ArrayList<>();
     private static long scrolled;
     private static final java.util.WeakHashMap<View, FieldSkin> skins = new java.util.WeakHashMap<>();
@@ -1533,7 +1596,7 @@ public final class GramGlassPill extends FrameLayout {
                         if (action == MotionEvent.ACTION_MOVE && Math.abs(dy) > slop && Math.abs(dy) > Math.abs(dx)) {
                             last[0] = e.getRawY();
                             last[1] = e.getRawX();
-                            shrink(dy < 0 && !bigVideo(root) ? 1 : 0);
+                            shrink(dy < 0 && !home && !bigVideo(root) ? 1 : 0);
                         }
                         root.removeCallbacks(rest);
                         root.postDelayed(rest, 500);
