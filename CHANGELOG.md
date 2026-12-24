@@ -1,3 +1,9 @@
+## [1.0.0-dev.15](https://github.com/mck27164-design/TikTok-Por/compare/v1.0.0-dev.14...v1.0.0-dev.15) (2026-12-24)
+
+### 🐛 Bug Fixes
+
+* relleno borroso difuminado y barra sin pixelado ([a3dcf5d](https://github.com/mck27164-design/TikTok-Por/commit/a3dcf5dc3204b1bedd575f00c5dffe675d4e455e))
+
 ## [1.0.0-dev.14](https://github.com/mck27164-design/TikTok-Por/compare/v1.0.0-dev.13...v1.0.0-dev.14) (2026-12-24)
 
 ### 🐛 Bug Fixes
