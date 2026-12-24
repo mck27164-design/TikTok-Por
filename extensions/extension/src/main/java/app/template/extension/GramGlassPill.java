@@ -43,8 +43,9 @@ public final class GramGlassPill extends FrameLayout {
 
     private static final int TOP = 0, BOTTOM = 1, RAIL = 2, SEARCH = 3;
     private static final String TAG = "gram_pill";
-    private static Bitmap frame;
-    private static long frameAt;
+    private static Bitmap frame, back;
+    private static String status = "sin intentar";
+    private static long filledAt;
     private static boolean busy;
     private static View video;
 
@@ -73,23 +74,103 @@ public final class GramGlassPill extends FrameLayout {
         setVisibility(View.GONE);
     }
 
-    /** Copia una sola vez por cuadro el video visible. */
+    /** Copia el video visible. Solo reemplaza el cuadro si la copia trae imagen. */
     private static void capture(View root) {
-        long now = android.os.SystemClock.uptimeMillis();
-        if (busy || now - frameAt < 30) return;
-        frameAt = now;
+        if (busy) return;
         video = findVideo(root, null);
-        if (video == null || video.getWidth() < 3 || video.getHeight() < 3) return;
-        int w = video.getWidth() / 3, h = video.getHeight() / 3;
-        if (frame == null || frame.getWidth() != w || frame.getHeight() != h)
-            frame = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
-        if (video instanceof TextureView) {
-            if (((TextureView) video).isAvailable()) ((TextureView) video).getBitmap(frame);
-        } else if (((SurfaceView) video).getHolder().getSurface().isValid()) {
-            busy = true;
-            PixelCopy.request((SurfaceView) video, frame, result -> busy = false,
-                    new Handler(Looper.getMainLooper()));
+        if (video == null || video.getWidth() < 3 || video.getHeight() < 3) {
+            status = "no se encontró vista de video";
+            frame = null;
+            return;
         }
+        int w = video.getWidth() / 3, h = video.getHeight() / 3;
+        if (back == null || back.getWidth() != w || back.getHeight() != h)
+            back = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        try {
+            if (video instanceof TextureView) {
+                ((TextureView) video).getBitmap(back);
+                accept("TextureView");
+            } else {
+                busy = true;
+                PixelCopy.request((SurfaceView) video, back, result -> {
+                    busy = false;
+                    if (result == PixelCopy.SUCCESS) accept("SurfaceView");
+                    else status = "PixelCopy error " + result;
+                }, new Handler(Looper.getMainLooper()));
+            }
+        } catch (Exception e) {
+            busy = false;
+            status = e.toString();
+        }
+    }
+
+    private static void accept(String source) {
+        if ((back.getPixel(back.getWidth() / 2, back.getHeight() / 2) >>> 24) == 0) {
+            status = source + ": copia vacía";
+            return;
+        }
+        Bitmap old = frame;
+        frame = back;
+        back = old;
+        status = source + ": ok";
+    }
+
+    /** Relleno borroso detrás del video: 32x56 px, así que casi no cuesta. */
+    private static final class Backdrop extends View {
+        private Bitmap small;
+        private final Paint smooth = new Paint(Paint.FILTER_BITMAP_FLAG);
+
+        Backdrop(Context c) { super(c); }
+
+        void set(Bitmap source) {
+            Bitmap t = Bitmap.createScaledBitmap(source, 32, 56, true);
+            int[] in = new int[32 * 56], out = new int[32 * 56];
+            t.getPixels(in, 0, 32, 0, 0, 32, 56);
+            for (int y = 0; y < 56; y++)
+                for (int x = 0; x < 32; x++) {
+                    int r = 0, g = 0, b = 0, n = 0;
+                    for (int dy = -2; dy <= 2; dy++)
+                        for (int dx = -2; dx <= 2; dx++) {
+                            int c = in[Math.max(0, Math.min(55, y + dy)) * 32 + Math.max(0, Math.min(31, x + dx))];
+                            r += Color.red(c); g += Color.green(c); b += Color.blue(c); n++;
+                        }
+                    out[y * 32 + x] = Color.rgb(r / n, g / n, b / n);
+                }
+            small = Bitmap.createBitmap(out, 32, 56, Bitmap.Config.ARGB_8888);
+            invalidate();
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            if (small == null) return;
+            canvas.drawBitmap(small, null, new Rect(0, 0, getWidth(), getHeight()), smooth);
+            canvas.drawColor(0x55000000);
+        }
+    }
+
+    private static void fill(View root) {
+        if (video == null || frame == null || !(video.getParent() instanceof View)) return;
+        int[] at = new int[2];
+        View v = (View) video.getParent();
+        ArrayList<View> path = new ArrayList<>();
+        path.add(video);
+        while (true) {
+            v.getLocationInWindow(at);
+            if (v instanceof FrameLayout && at[1] + v.getHeight() >= root.getHeight() * 0.9f) break;
+            path.add(v);
+            if (!(v.getParent() instanceof View)) return;
+            v = (View) v.getParent();
+        }
+        FrameLayout page = (FrameLayout) v;
+        Backdrop back = null;
+        for (int i = 0; i < page.getChildCount(); i++)
+            if (page.getChildAt(i) instanceof Backdrop) back = (Backdrop) page.getChildAt(i);
+        if (back == null) {
+            back = new Backdrop(page.getContext());
+            page.addView(back, 0, new FrameLayout.LayoutParams(-1, -1));
+        }
+        for (View p : path)
+            if (p != video && p.getBackground() != null) p.getBackground().mutate().setAlpha(0);
+        back.set(frame);
     }
 
     private final class Glass extends View {
@@ -106,17 +187,20 @@ public final class GramGlassPill extends FrameLayout {
         }
 
         @Override protected void onDraw(Canvas canvas) {
-            canvas.drawColor(0xFF303034);
-            capture(getRootView());
-            if (frame == null || video == null) return;
+            if (frame == null || video == null) {
+                // Sin copia del video: vidrio translúcido, nunca un gris opaco
+                canvas.drawColor(0x661E1E1E);
+                return;
+            }
             int[] me = new int[2], src = new int[2];
             getLocationInWindow(me);
             video.getLocationInWindow(src);
-            boolean inside = src[1] <= me[1] && src[1] + video.getHeight() >= me[1] + getHeight();
+            float vw = video.getWidth() * video.getScaleX(), vh = video.getHeight() * video.getScaleY();
+            boolean inside = src[1] <= me[1] && src[1] + vh >= me[1] + getHeight();
             RectF dst;
             if (inside) {
                 dst = new RectF(src[0] - me[0], src[1] - me[1],
-                        src[0] - me[0] + video.getWidth(), src[1] - me[1] + video.getHeight());
+                        src[0] - me[0] + vw, src[1] - me[1] + vh);
             } else {
                 // Sobre franjas negras: usa el video ampliado a toda la pantalla como fondo
                 View r = getRootView();
@@ -184,7 +268,13 @@ public final class GramGlassPill extends FrameLayout {
             if (mode == TOP && e.getEventTime() - down > 700) {
                 StringBuilder out = new StringBuilder("Video:\n");
                 report(getRootView(), out);
-                out.append("copia: ").append(frame == null ? "ninguna" : frame.getPixel(frame.getWidth() / 2, frame.getHeight() / 2) == 0 ? "vacía" : "ok");
+                out.append("copia: ").append(status).append("\nAbajo:\n");
+                View r = getRootView();
+                dump(r, r, false, out);
+                out.append("Derecha:\n");
+                dump(r, r, true, out);
+                ((android.content.ClipboardManager) getContext().getSystemService(Context.CLIPBOARD_SERVICE))
+                        .setPrimaryClip(android.content.ClipData.newPlainText("glass", out));
                 new android.app.AlertDialog.Builder(getContext()).setMessage(out).show();
                 return true;
             }
@@ -271,6 +361,24 @@ public final class GramGlassPill extends FrameLayout {
         if (v instanceof ViewGroup)
             for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++)
                 report(((ViewGroup) v).getChildAt(i), out);
+    }
+
+    /** Diagnóstico: vistas de la zona inferior o de la columna derecha. */
+    private static void dump(View v, View root, boolean right, StringBuilder out) {
+        if (!v.isShown() || v instanceof GramGlassPill || out.length() > 12000) return;
+        int[] at = new int[2];
+        v.getLocationInWindow(at);
+        boolean zone = right
+                ? at[0] > root.getWidth() * 0.78f && at[1] > root.getHeight() * 0.35f
+                        && at[1] < root.getHeight() * 0.88f
+                : at[1] > root.getHeight() * 0.78f && v.getWidth() > root.getWidth() * 0.8f;
+        if (zone && area(v) > 0)
+            out.append(v.getClass().getName()).append(' ').append(v.getWidth()).append('x').append(v.getHeight())
+               .append(" y=").append(at[1]).append(v.getBackground() == null ? "" : " fondo")
+               .append(right ? " '" + label(v) + "'" : "").append('\n');
+        if (v instanceof ViewGroup)
+            for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++)
+                dump(((ViewGroup) v).getChildAt(i), root, right, out);
     }
 
     private static boolean isInPill(View v) {
@@ -378,6 +486,10 @@ public final class GramGlassPill extends FrameLayout {
         sortBy(cells, 0);
         if (cells.size() < 4 || cells.size() > 6) cells.clear();
         bottom.show(cells);
+        if (!cells.isEmpty())
+            for (View v = bar; v != null && v.getHeight() < root.getHeight() / 5;
+                    v = v.getParent() instanceof View ? (View) v.getParent() : null)
+                if (v.getBackground() != null) v.getBackground().mutate().setAlpha(0);
 
         ArrayList<View> counts = new ArrayList<>();
         rail(root, root, counts);
@@ -439,6 +551,19 @@ public final class GramGlassPill extends FrameLayout {
             @Override public void run() {
                 update(root, top, bottom, side, search);
                 root.postDelayed(this, 250);
+            }
+        });
+        root.post(new Runnable() {
+            @Override public void run() {
+                if (top.isShown() || bottom.isShown()) {
+                    capture(root);
+                    long now = android.os.SystemClock.uptimeMillis();
+                    if (now - filledAt > 200) {
+                        filledAt = now;
+                        fill(root);
+                    }
+                }
+                root.postDelayed(this, 33);
             }
         });
     }
