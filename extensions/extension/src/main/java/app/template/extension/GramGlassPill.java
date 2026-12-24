@@ -67,65 +67,51 @@ public final class GramGlassPill extends FrameLayout {
         "  return c;\n" +
         "}\n";
 
-    /** Reflejo borroso bajo el video. EDGE va sobre el propio video y MIRROR rellena la franja. */
+    /** Relleno borroso. EDGE difumina el final del propio video y BELOW rellena la franja. */
     private static final String EDGE_AGSL =
         "uniform shader img;\n" +
+        "uniform shader soft;\n" +
         "uniform float width;\n" +
         "uniform float height;\n" +
         "uniform float band;\n" +
-        "uniform float len;\n" +
-        "uniform float r0;\n" +
-        "uniform float r1;\n" +
-        "half4 blur(float2 at, float radius) {\n" +
-        "  half3 sum = half3(0.0);\n" +
-        "  for (int i = 0; i < 32; i++) {\n" +
-        "    float a = float(i) * 2.39996;\n" +
-        "    float2 q = at + radius * sqrt((float(i) + 0.5) / 32.0) * float2(cos(a), sin(a));\n" +
-        "    q.x = clamp(q.x, 0.5, width - 0.5);\n" +
-        "    q.y = height - 0.5 - abs(height - 0.5 - q.y);\n" +
-        "    sum += img.eval(q).rgb;\n" +
-        "  }\n" +
-        "  return half4(sum / 32.0, 1.0);\n" +
-        "}\n" +
+        "uniform float radius;\n" +
         "half4 main(float2 p) {\n" +
-        "  float k = smoothstep(height - band, height - 0.5, p.y);\n" +
+        "  float k = clamp((p.y - height + band) / band, 0.0, 1.0);\n" +
         "  if (k <= 0.0) return img.eval(p);\n" +
-        "  return blur(p, r0 * k);\n" +
-        "}\n";
-    private static final String MIRROR_AGSL =
-        "uniform shader img;\n" +
-        "uniform float width;\n" +
-        "uniform float height;\n" +
-        "uniform float band;\n" +
-        "uniform float len;\n" +
-        "uniform float r0;\n" +
-        "uniform float r1;\n" +
-        "half4 blur(float2 at, float radius) {\n" +
         "  half3 sum = half3(0.0);\n" +
-        "  for (int i = 0; i < 32; i++) {\n" +
+        "  float r = radius * k * k;\n" +
+        "  for (int i = 0; i < 24; i++) {\n" +
         "    float a = float(i) * 2.39996;\n" +
-        "    float2 q = at + radius * sqrt((float(i) + 0.5) / 32.0) * float2(cos(a), sin(a));\n" +
-        "    q.x = clamp(q.x, 0.5, width - 0.5);\n" +
-        "    q.y = height - 0.5 - abs(height - 0.5 - q.y);\n" +
-        "    sum += img.eval(q).rgb;\n" +
+        "    float2 q = p + r * sqrt((float(i) + 0.5) / 24.0) * float2(cos(a), sin(a));\n" +
+        "    sum += img.eval(float2(clamp(q.x, 0.5, width - 0.5), min(q.y, height - 0.5))).rgb;\n" +
         "  }\n" +
-        "  return half4(sum / 32.0, 1.0);\n" +
-        "}\n" +
-        "half4 main(float2 p) {\n" +
-        "  float d = max(p.y - height, 0.0);\n" +
-        "  float t = clamp(d / len, 0.0, 1.0);\n" +
-        "  half4 c = blur(float2(p.x, height - 0.5 - d), mix(r0, r1, smoothstep(0.0, 0.6, t)));\n" +
-        "  c.rgb *= mix(1.0, 0.3, smoothstep(0.0, 1.0, t));\n" +
-        "  return c;\n" +
+        "  float m = smoothstep(0.2, 0.97, k);\n" +
+        "  half3 c = mix(sum / 24.0, soft.eval(p).rgb, m);\n" +
+        "  c += (fract(sin(dot(p, float2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;\n" +
+        "  return half4(c, 1.0);\n" +
         "}\n";
-    /** Alto desenfocado al final del video, y desenfoque en la unión y abajo del todo. */
-    private static final float BAND_DP = 56, SEAM_DP = 8, FAR_DP = 24;
-    /** Vistas con el borde desenfocado y la altura con la que se calculó. */
-    private static final java.util.WeakHashMap<View, Integer> faded = new java.util.WeakHashMap<>();
-    private static RuntimeShader mirror;
-    /** LIGHTEN sobre la franja negra deja el reflejo tal cual y no tapa textos ni iconos blancos. */
-    private static final Paint mirrorPaint = new Paint();
-    static { if (android.os.Build.VERSION.SDK_INT >= 29) mirrorPaint.setBlendMode(BlendMode.LIGHTEN); }
+    private static final String BELOW_AGSL =
+        "uniform shader soft;\n" +
+        "uniform float height;\n" +
+        "uniform float len;\n" +
+        "half4 main(float2 p) {\n" +
+        "  float t = clamp((p.y - height) / len, 0.0, 1.0);\n" +
+        "  half3 c = soft.eval(p).rgb * mix(1.0, 0.4, smoothstep(0.0, 1.0, t));\n" +
+        "  c += (fract(sin(dot(p, float2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;\n" +
+        "  return half4(c, 1.0);\n" +
+        "}\n";
+    /** Alto del difuminado sobre el video y desenfoque fino antes de pasar al muy borroso. */
+    private static final float BAND_DP = 90, EDGE_DP = 12;
+    /** Ancho de la copia muy borrosa y radio de su desenfoque (más radio = más borroso). */
+    private static final int SOFT_W = 45, SOFT_R = 3;
+    private static final java.util.LinkedHashMap<View, Bitmap> softs = new java.util.LinkedHashMap<>();
+    /** Vistas a las que se les puso el efecto. */
+    private static final java.util.WeakHashMap<View, Boolean> faded = new java.util.WeakHashMap<>();
+    private static RuntimeShader below;
+    /** LIGHTEN sobre la franja negra deja el relleno tal cual y no tapa textos ni iconos blancos. */
+    private static final Paint belowPaint = new Paint();
+    static { if (android.os.Build.VERSION.SDK_INT >= 29) belowPaint.setBlendMode(BlendMode.LIGHTEN); }
+    private static final Paint smooth = new Paint(Paint.FILTER_BITMAP_FLAG);
 
     private static final int TOP = 0, BOTTOM = 1, RAIL = 2, SEARCH = 3;
     private static final String TAG = "gram_pill";
@@ -172,8 +158,6 @@ public final class GramGlassPill extends FrameLayout {
             media.clear();
             findMedia(root, root.getWidth(), media);
         }
-        // Antes de filtrar, para que el video siguiente ya entre desvanecido
-        for (View m : media) fadeBottom(m, root);
         // El video siguiente empieza donde termina el feed: no es parte del fondo
         media.removeIf(m -> {
             int[] at = new int[2];
@@ -184,14 +168,18 @@ public final class GramGlassPill extends FrameLayout {
         for (View m : media) {
             if (!(m instanceof TextureView) || !((TextureView) m).isAvailable()) continue;
             TextureView v = (TextureView) m;
-            int w = Math.max(1, v.getWidth() / 4), h = Math.max(1, v.getHeight() / 4);
+            int w = Math.max(1, v.getWidth() / 2), h = Math.max(1, v.getHeight() / 2);
             Bitmap b = frames.get(v);
             if (b == null || b.getWidth() != w || b.getHeight() != h) {
                 b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
                 frames.put(v, b);
             }
             v.getBitmap(b);
+            if (leavesGap(v, root)) softs.put(v, soften(b, softs.get(v)));
+            else softs.remove(v);
         }
+        softs.keySet().retainAll(media);
+        for (View m : media) fadeBottom(m, root);
         status = "videos: " + frames.size() + ", medios: " + media.size() + ", desvanecidos: " + faded.size();
     }
 
@@ -202,30 +190,76 @@ public final class GramGlassPill extends FrameLayout {
                 && shown > root.getHeight() * 0.65f && shown < root.getHeight() * 0.90f;
     }
 
-    private static void blurUniforms(RuntimeShader s, View v, float len) {
-        float dp = v.getResources().getDisplayMetrics().density;
-        s.setFloatUniform("width", v.getWidth());
-        s.setFloatUniform("height", v.getHeight());
-        s.setFloatUniform("band", BAND_DP * dp);
-        s.setFloatUniform("len", Math.max(1f, len));
-        s.setFloatUniform("r0", SEAM_DP * dp);
-        s.setFloatUniform("r1", FAR_DP * dp);
+    /** Reduce a la mitad varias veces: así el promedio es limpio, sin parpadeo. */
+    private static Bitmap shrink(Bitmap b, int width) {
+        while (b.getWidth() > width) {
+            int w = Math.max(width, b.getWidth() / 2);
+            b = Bitmap.createScaledBitmap(b, w, Math.max(1, b.getHeight() * w / b.getWidth()), true);
+        }
+        return b;
+    }
+
+    /** Copia diminuta, reflejada hacia abajo un tercio más y muy desenfocada. */
+    private static Bitmap soften(Bitmap frame, Bitmap old) {
+        Bitmap small = shrink(frame, SOFT_W);
+        int w = small.getWidth(), h = small.getHeight(), total = h + h / 3;
+        int[] src = new int[w * total], tmp = new int[w * total];
+        small.getPixels(src, 0, w, 0, 0, w, h);
+        for (int y = h; y < total; y++) System.arraycopy(src, (2 * h - 1 - y) * w, src, y * w, w);
+        for (int pass = 0; pass < 2; pass++) {
+            box(src, tmp, w, total, 1, w);
+            box(tmp, src, total, w, w, 1);
+        }
+        if (old == null || old.getWidth() != w || old.getHeight() != total)
+            old = Bitmap.createBitmap(w, total, Bitmap.Config.ARGB_8888);
+        old.setPixels(src, 0, w, 0, 0, w, total);
+        return old;
+    }
+
+    private static void box(int[] in, int[] out, int length, int lines, int step, int lineStep) {
+        for (int l = 0; l < lines; l++)
+            for (int i = 0; i < length; i++) {
+                int r = 0, g = 0, b = 0;
+                for (int d = -SOFT_R; d <= SOFT_R; d++) {
+                    int c = in[l * lineStep + Math.max(0, Math.min(length - 1, i + d)) * step];
+                    r += (c >> 16) & 255; g += (c >> 8) & 255; b += c & 255;
+                }
+                int n = 2 * SOFT_R + 1;
+                out[l * lineStep + i * step] = Color.rgb(r / n, g / n, b / n);
+            }
+    }
+
+    private static BitmapShader softShader(View v, Bitmap soft) {
+        BitmapShader source = new BitmapShader(soft, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+        Matrix size = new Matrix();
+        float videoRows = soft.getHeight() * 3 / 4f;
+        size.setScale(v.getWidth() / (float) soft.getWidth(), v.getHeight() / videoRows);
+        source.setLocalMatrix(size);
+        source.setFilterMode(BitmapShader.FILTER_MODE_LINEAR);
+        return source;
     }
 
     private static void fadeBottom(View v, View root) {
-        Integer applied = faded.get(v);
-        if (!(v instanceof TextureView) || !leavesGap(v, root)) {
-            if (applied != null) {
-                v.setRenderEffect(null);
-                faded.remove(v);
-            }
+        Bitmap soft = softs.get(v);
+        if (soft == null) {
+            if (faded.remove(v) != null) v.setRenderEffect(null);
             return;
         }
-        if (applied != null && applied == v.getHeight()) return;
+        float dp = root.getResources().getDisplayMetrics().density;
         RuntimeShader edge = new RuntimeShader(EDGE_AGSL);
-        blurUniforms(edge, v, 1);
+        edge.setFloatUniform("width", v.getWidth());
+        edge.setFloatUniform("height", v.getHeight());
+        edge.setFloatUniform("band", BAND_DP * dp);
+        edge.setFloatUniform("radius", EDGE_DP * dp);
+        edge.setInputShader("soft", softShader(v, soft));
         v.setRenderEffect(RenderEffect.createRuntimeShaderEffect(edge, "img"));
-        faded.put(v, v.getHeight());
+        faded.put(v, true);
+    }
+
+    private static void clearEffects() {
+        for (View v : faded.keySet()) v.setRenderEffect(null);
+        faded.clear();
+        softs.clear();
     }
 
     /** Borde inferior de la página que contiene el video; se mueve con él al deslizar. */
@@ -242,15 +276,15 @@ public final class GramGlassPill extends FrameLayout {
         return feedBottom;
     }
 
-    /** Dibuja el reflejo de cada video en las coordenadas del lienzo de la vista "on". */
+    /** Dibuja el relleno de cada video en las coordenadas del lienzo de la vista "on". */
     private static void drawMirrors(Canvas canvas, View on) {
         View root = on.getRootView();
         int[] me = new int[2], at = new int[2], base = new int[2];
         on.getLocationInWindow(me);
         root.getLocationInWindow(base);
         for (View v : media) {
-            Bitmap frame = frames.get(v);
-            if (frame == null || !leavesGap(v, root)) continue;
+            Bitmap soft = softs.get(v);
+            if (soft == null) continue;
             v.getLocationInWindow(at);
             float end = at[1] + v.getHeight() * v.getScaleY();
             float page = pageBottom(v);
@@ -259,19 +293,15 @@ public final class GramGlassPill extends FrameLayout {
             float bottom = page >= feedBottom - 2 ? screen : Math.min(page, screen);
             float len = (bottom - end) / v.getScaleY();
             if (len <= 1) continue;
-            BitmapShader source = new BitmapShader(frame, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
-            Matrix size = new Matrix();
-            size.setScale(v.getWidth() / (float) frame.getWidth(), v.getHeight() / (float) frame.getHeight());
-            source.setLocalMatrix(size);
-            source.setFilterMode(BitmapShader.FILTER_MODE_LINEAR);
-            if (mirror == null) mirror = new RuntimeShader(MIRROR_AGSL);
-            blurUniforms(mirror, v, len);
-            mirror.setInputShader("img", source);
-            mirrorPaint.setShader(mirror);
+            if (below == null) below = new RuntimeShader(BELOW_AGSL);
+            below.setFloatUniform("height", v.getHeight());
+            below.setFloatUniform("len", len);
+            below.setInputShader("soft", softShader(v, soft));
+            belowPaint.setShader(below);
             canvas.save();
             canvas.translate(at[0] - me[0], at[1] - me[1]);
             canvas.scale(v.getScaleX(), v.getScaleY());
-            canvas.drawRect(0, v.getHeight(), v.getWidth(), v.getHeight() + len, mirrorPaint);
+            canvas.drawRect(0, v.getHeight() - 3, v.getWidth(), v.getHeight() + len, belowPaint);
             canvas.restore();
         }
     }
@@ -340,7 +370,7 @@ public final class GramGlassPill extends FrameLayout {
                 canvas.translate(src[0] - me[0], src[1] - me[1]);
                 canvas.scale(v.getScaleX(), v.getScaleY());
                 Bitmap frame = frames.get(v);
-                if (frame != null) canvas.drawBitmap(frame, null, new RectF(0, 0, v.getWidth(), v.getHeight()), null);
+                if (frame != null) canvas.drawBitmap(frame, null, new RectF(0, 0, v.getWidth(), v.getHeight()), smooth);
                 else if (v instanceof ImageView) v.draw(canvas);
                 canvas.restore();
             }
@@ -672,6 +702,7 @@ public final class GramGlassPill extends FrameLayout {
                     capture(root);
                 } else {
                     media.clear();
+                    clearEffects();
                 }
                 fade.invalidate();
                 root.postDelayed(this, 50);
