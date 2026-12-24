@@ -293,6 +293,31 @@ public final class GramGlassPill extends FrameLayout {
         }
     }
 
+    /** La tira bajo la barra: negra sobre video, y en las demás pantallas sigue la página. */
+    private static final class Chin extends Drawable {
+        @Override public void draw(Canvas canvas) {
+            if (skin == null || sheet || !skin.bar.isShown()) return;
+            int[] at = new int[2];
+            skin.bar.getLocationInWindow(at);
+            Rect b = getBounds();
+            canvas.save();
+            canvas.clipRect(b);
+            boolean feed = home || skin.behind == null;
+            if (feed) canvas.drawColor(0xFF000000);
+            else {
+                canvas.drawColor(skin.light() ? 0xFFFFFFFF : 0xFF000000);
+                skin.mirrorPage(canvas, at[1]);
+            }
+            canvas.restore();
+        }
+
+        @Override public void setAlpha(int alpha) { }
+        @Override public void setColorFilter(ColorFilter filter) { }
+        @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
+    }
+
+    private static Chin chin;
+
     /** Fondo de la barra original: los iconos, avisos y toques siguen siendo los de TikTok. */
     private static final class NavSkin extends Drawable {
         final ViewGroup bar;
@@ -373,6 +398,19 @@ public final class GramGlassPill extends FrameLayout {
             RecordingCanvas c = back.beginRecording();
             behind.draw(c);
             back.endRecording();
+        }
+
+        /** Refleja la página respecto a la línea «top», en coordenadas de la ventana. */
+        void mirrorPage(Canvas canvas, int top) {
+            if (behind == null || !back.hasDisplayList()) return;
+            int[] page = new int[2];
+            behind.getLocationInWindow(page);
+            back.setPivotY(0);
+            back.setScaleY(-1);
+            canvas.save();
+            canvas.translate(page[0], 2 * top - page[1]);
+            canvas.drawRenderNode(back);
+            canvas.restore();
         }
 
         @Override public void draw(Canvas canvas) {
@@ -825,11 +863,12 @@ public final class GramGlassPill extends FrameLayout {
     }
 
     private static void unclip(View v, View page) {
+        int limit = (int) (v.getRootView().getHeight() * 0.85f);
         for (ViewParent p = v.getParent(); p instanceof ViewGroup; p = p.getParent()) {
             ViewGroup g = (ViewGroup) p;
             if (g.getClipChildren()) g.setClipChildren(false);
-            if (g.getClipToPadding()) g.setClipToPadding(false);
-            if (g == page) break;
+            // Nunca se sigue por encima de una página: el paginador debe seguir recortando
+            if (g == page || g.getHeight() >= limit) break;
         }
     }
 
@@ -1144,7 +1183,7 @@ public final class GramGlassPill extends FrameLayout {
 
     /** Diagnóstico: mantener presionada la píldora de arriba. */
     private static void report(View root, Context c) {
-        StringBuilder out = new StringBuilder("v17 " + social + ", medios " + media.size() + ", barra " + (skin != null)
+        StringBuilder out = new StringBuilder("v18 " + social + ", medios " + media.size() + ", barra " + (skin != null)
                 + ", progreso " + (seek != null) + "\nError: " + c.getSharedPreferences("gram", 0).getString("error", "ninguno") + "\n");
         for (Card card : cards) {
             if (skin != null || !card.name.isShown() || area(card.name) == 0) continue;
@@ -1325,6 +1364,13 @@ public final class GramGlassPill extends FrameLayout {
                 skin.invalidateSelf();
             }
             findSeek(root);
+            if (video) hideShade(root);
+            if (chin == null) {
+                chin = new Chin();
+                root.getOverlay().add(chin);
+            }
+            chin.setBounds(0, edge[1] + bar.getHeight(), root.getWidth(), root.getHeight());
+            chin.invalidateSelf();
         }
 
         if (searching && !video) {
@@ -1396,6 +1442,19 @@ public final class GramGlassPill extends FrameLayout {
             seek.setTransitionAlpha(1f);
             seek.setTranslationY(-4 * d);
             seek.setScaleX(Math.min(1f, (root.getWidth() - 56 * d) / seek.getWidth()));
+        }
+    }
+
+    private static void hideShade(View root) {
+        ArrayList<View> all = new ArrayList<>();
+        walk(root, all);
+        float d = root.getResources().getDisplayMetrics().density;
+        int[] at = new int[2];
+        for (View v : all) {
+            if (v.getClass() != View.class || v.getBackground() == null || v.getWidth() < root.getWidth() * 0.9f
+                    || v.getHeight() < 50 * d || v.getHeight() > 140 * d) continue;
+            v.getLocationInWindow(at);
+            if (Math.abs(at[1] + v.getHeight() - feedBottom) < 8 * d) v.setTransitionAlpha(0f);
         }
     }
 
@@ -1647,6 +1706,7 @@ public final class GramGlassPill extends FrameLayout {
         skin = null;
         seek = null;
         liveIcon = null;
+        chin = null;
         root.addView(top, new FrameLayout.LayoutParams(1, 1, Gravity.TOP | Gravity.LEFT));
         root.addView(search, new FrameLayout.LayoutParams(1, 1, Gravity.TOP | Gravity.LEFT));
         root.addView(live, new FrameLayout.LayoutParams(1, 1, Gravity.TOP | Gravity.LEFT));
@@ -1687,6 +1747,7 @@ public final class GramGlassPill extends FrameLayout {
                 if (skin != null && (dirty || moved || played != last[1])) {
                     last[1] = played;
                     skin.invalidateSelf();
+                    if (moved && chin != null) chin.invalidateSelf();
                 }
                 if (dirty || moved) for (FieldSkin f : skins.values()) f.invalidateSelf();
                 // Sin video: refleja la página bajo la barra, solo cuando se ha desplazado
@@ -1695,6 +1756,7 @@ public final class GramGlassPill extends FrameLayout {
                     if (skin.behind != null) {
                         skin.recordBehind();
                         skin.invalidateSelf();
+                        if (chin != null) chin.invalidateSelf();
                     }
                 }
             });
