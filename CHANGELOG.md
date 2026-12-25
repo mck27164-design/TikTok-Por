@@ -1,3 +1,9 @@
+## [1.0.0-dev.30](https://github.com/mck27164-design/TikTok-Por/compare/v1.0.0-dev.29...v1.0.0-dev.30) (2026-12-25)
+
+### 🐛 Bug Fixes
+
+* franja al deslizar y vidrio en perfil ([2a275c1](https://github.com/mck27164-design/TikTok-Por/commit/2a275c18eed8b49fb170f295ec1cdf5c0e9b1bb4))
+
 ## [1.0.0-dev.29](https://github.com/mck27164-design/TikTok-Por/compare/v1.0.0-dev.28...v1.0.0-dev.29) (2026-12-24)
 
 ### 🐛 Bug Fixes
