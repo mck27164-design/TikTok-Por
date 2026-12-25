@@ -105,6 +105,9 @@ public final class GramGlassPill extends FrameLayout {
         private int w, h;
         private boolean light;
         private final Rect seen = new Rect();
+        /** Página ya grabada y su esquina en la ventana; sustituye a los videos. */
+        RenderNode back;
+        int bx, by;
 
         void light(boolean now) {
             if (now == light) return;
@@ -150,15 +153,22 @@ public final class GramGlassPill extends FrameLayout {
             RecordingCanvas c = node.beginRecording();
             c.drawColor(light ? 0xFFFFFFFF : 0xFF101010);
             int[] at = new int[2];
+            if (back != null && back.hasDisplayList()) {
+                c.save();
+                c.translate(bx - x, by - y);
+                c.drawRenderNode(back);
+                c.restore();
+            }
             for (View v : media) {
-                if (!v.isShown()) continue;
+                if (back != null || !v.isShown()) continue;
                 v.getLocationInWindow(at);
                 if (at[1] >= y + height || at[1] + v.getHeight() * v.getScaleY() <= y - height
                         || at[0] >= x + width || at[0] + v.getWidth() * v.getScaleX() <= x) continue;
-                // Solo la parte que de verdad se ve: la página siguiente está precargada pero recortada
-                if (!v.getGlobalVisibleRect(seen)) continue;
+                // En reposo, nada de lo que está bajo el paginador: ahí solo espera el video siguiente
+                if (!swiping && (!v.getGlobalVisibleRect(seen) || Math.min(seen.bottom, mediaLimit) <= seen.top)) continue;
                 c.save();
-                c.clipRect(seen.left - x, seen.top - y, seen.right - x, seen.bottom - y);
+                if (!swiping) c.clipRect(seen.left - x, seen.top - y, seen.right - x,
+                        Math.min(seen.bottom, mediaLimit) - y);
                 c.translate(at[0] - x, at[1] - y);
                 drawMedia(c, v);
                 c.restore();
@@ -197,7 +207,6 @@ public final class GramGlassPill extends FrameLayout {
         /** Página sobre la barra, cuando no hay video. */
         View behind;
         boolean isLight;
-        private final Paint edge = new Paint(Paint.ANTI_ALIAS_FLAG);
 
         private float margin(float dp) { return (12 + 54 * small) * dp; }
 
@@ -242,20 +251,19 @@ public final class GramGlassPill extends FrameLayout {
             }
         }
 
-        /** Sin video: píldora translúcida, sin copiar ni refractar nada. */
-        private void flat(Canvas canvas, RectF pill, float dp) {
-            float r = pill.height() / 2;
-            paint.setStyle(Paint.Style.FILL);
-            paint.setColor(isLight ? 0x14000000 : 0xCC1E1E1E);
-            canvas.drawRoundRect(pill, r, r, paint);
-            float w = 0.85f * dp;
-            edge.setStyle(Paint.Style.STROKE);
-            edge.setStrokeWidth(w);
-            edge.setShader(new LinearGradient(0, pill.top, 0, pill.bottom,
-                    new int[] {0x27FFFFFF, 0x05FFFFFF, 0x00FFFFFF, 0x00FFFFFF, 0x04FFFFFF, 0x14FFFFFF},
-                    new float[] {0f, 0.25f, 0.45f, 0.55f, 0.78f, 1f}, Shader.TileMode.CLAMP));
-            canvas.drawRoundRect(pill.left + w / 2, pill.top + w / 2, pill.right - w / 2, pill.bottom - w / 2,
-                    r, r, edge);
+        private final RenderNode page = new RenderNode("gram_page");
+
+        /** Graba, tal cual y sin reflejar, el trozo de página que queda bajo la barra. */
+        void recordBehind() {
+            if (behind == null || behind.getWidth() == 0 || bar.getWidth() == 0) return;
+            int[] at = new int[2], from = new int[2];
+            bar.getLocationInWindow(at);
+            behind.getLocationInWindow(from);
+            page.setPosition(0, 0, bar.getWidth(), bar.getHeight());
+            RecordingCanvas c = page.beginRecording();
+            c.translate(from[0] - at[0], from[1] - at[1]);
+            behind.draw(c);
+            page.endRecording();
         }
 
         @Override public void draw(Canvas canvas) {
@@ -265,16 +273,15 @@ public final class GramGlassPill extends FrameLayout {
             boolean feed = home || behind == null;
             boolean light = !feed && isLight;
             RectF pill = new RectF(margin(dp), 0, bar.getWidth() - margin(dp), bar.getHeight());
-            if (feed) {
-                lens.light(false);
-                canvas.save();
-                canvas.translate(pill.left, pill.top);
-                lens.draw(canvas, at[0] + (int) pill.left, at[1] + (int) pill.top,
-                        (int) pill.width(), (int) pill.height(), dp);
-                canvas.restore();
-            } else {
-                flat(canvas, pill, dp);
-            }
+            lens.light(light);
+            lens.back = feed ? null : page;
+            lens.bx = at[0];
+            lens.by = at[1];
+            canvas.save();
+            canvas.translate(pill.left, pill.top);
+            lens.draw(canvas, at[0] + (int) pill.left, at[1] + (int) pill.top,
+                    (int) pill.width(), (int) pill.height(), dp);
+            canvas.restore();
             paint.setStyle(Paint.Style.FILL);
             paint.setColor(light ? 0x14000000 : 0x30FFFFFF);
             float half = slot(dp) / 2;
@@ -1003,6 +1010,57 @@ public final class GramGlassPill extends FrameLayout {
         return at[1];
     }
 
+    private static ViewGroup pager;
+    private static boolean swiping;
+    private static int mediaLimit = Integer.MAX_VALUE;
+    /** Contenedores a los que se les quitó el recorte mientras dura el deslizamiento. */
+    private static final ArrayList<ViewGroup> opened = new ArrayList<>();
+    private static final ArrayList<boolean[]> was = new ArrayList<>();
+
+    private static void trackPager() {
+        if (pager == null || !pager.isShown()) {
+            pager = null;
+            for (View m : media) {
+                for (ViewParent p = m.getParent(); p instanceof ViewGroup && pager == null; p = p.getParent())
+                    if (p.getClass().getName().contains("VerticalViewPager") && ((View) p).isShown())
+                        pager = (ViewGroup) p;
+                if (pager != null) break;
+            }
+        }
+        boolean now = false;
+        mediaLimit = Integer.MAX_VALUE;
+        if (pager != null) {
+            int[] at = new int[2], child = new int[2];
+            pager.getLocationInWindow(at);
+            mediaLimit = at[1] + pager.getHeight();
+            for (int i = 0; i < pager.getChildCount(); i++) {
+                pager.getChildAt(i).getLocationInWindow(child);
+                int off = Math.abs(child[1] - at[1]);
+                if (off > 2 && off < pager.getHeight() - 2) now = true;
+            }
+        }
+        if (now == swiping) return;
+        swiping = now;
+        if (now) {
+            int bottom = mediaLimit + (skin == null ? 0 : (int) (skin.bar.getHeight() * 0.9f));
+            for (ViewParent p = pager; p instanceof ViewGroup; p = p.getParent()) {
+                ViewGroup g = (ViewGroup) p;
+                opened.add(g);
+                was.add(new boolean[] {g.getClipChildren(), g.getClipToPadding()});
+                g.setClipChildren(false);
+                g.setClipToPadding(false);
+                if (g.getHeight() >= bottom) break;
+            }
+        } else {
+            for (int i = 0; i < opened.size(); i++) {
+                opened.get(i).setClipChildren(was.get(i)[0]);
+                opened.get(i).setClipToPadding(was.get(i)[1]);
+            }
+            opened.clear();
+            was.clear();
+        }
+    }
+
     private static int area(View v) {
         Rect r = new Rect();
         return v.getGlobalVisibleRect(r) ? r.width() * r.height() : 0;
@@ -1030,7 +1088,7 @@ public final class GramGlassPill extends FrameLayout {
 
     /** Diagnóstico: mantener presionada la píldora de arriba. */
     private static void report(View root, Context c) {
-        StringBuilder out = new StringBuilder("v23 " + social + ", medios " + media.size() + ", barra " + (skin != null)
+        StringBuilder out = new StringBuilder("v24 " + social + ", medios " + media.size() + ", barra " + (skin != null)
                 + ", progreso " + (seek != null) + "\nError: " + c.getSharedPreferences("gram", 0).getString("error", "ninguno") + "\n");
         for (Card card : cards) {
             if (skin != null || !card.name.isShown() || area(card.name) == 0) continue;
@@ -1211,6 +1269,7 @@ public final class GramGlassPill extends FrameLayout {
             skin.arrange();
             int state = video ? 1 : 2;
             for (View cell : cells) state = state * 31 + (selected(cell) ? 1 : 0);
+            if (!video && (changed || passes % 4 == 0)) skin.recordBehind();
             if (changed || state != skin.state || passes % 4 == 0) {
                 skin.state = state;
                 skin.invalidateSelf();
@@ -1288,7 +1347,7 @@ public final class GramGlassPill extends FrameLayout {
         if (seek != null) {
             float d = root.getResources().getDisplayMetrics().density;
             seek.setTransitionAlpha(1f);
-            seek.setTranslationY(-4 * d);
+            seek.setTranslationY(-(4 + LIFT_DP) * d);
             seek.setScaleX(Math.min(1f, (root.getWidth() - 56 * d) / seek.getWidth()));
         }
     }
@@ -1544,6 +1603,10 @@ public final class GramGlassPill extends FrameLayout {
         top.setTag(TAG);
         media.clear();
         cards.clear();
+        pager = null;
+        swiping = false;
+        opened.clear();
+        was.clear();
         drawnMedia.clear();
         skins.clear();
         skin = null;
@@ -1559,10 +1622,11 @@ public final class GramGlassPill extends FrameLayout {
 
         watchScroll(activity, root);
         // Antes de cada fotograma: solo se redibuja si el video entregó una imagen o algo se movió
-        final long[] last = new long[1];
+        final long[] last = new long[2];
         root.getViewTreeObserver().addOnPreDrawListener(() -> {
             safe(app, () -> {
                 for (Card c : cards) if (c.valid()) c.apply(root);
+                trackPager();
                 touch.track(!searching || bigVideo(root));
                 boolean dirty = false;
                 long place = sheet ? 1 : 0;
@@ -1585,6 +1649,12 @@ public final class GramGlassPill extends FrameLayout {
                     skin.invalidateSelf();
                 }
                 if (dirty || moved) for (FieldSkin f : skins.values()) f.invalidateSelf();
+                // Sin video: se vuelve a grabar la página solo cuando se desplaza
+                if (skin != null && skin.behind != null && scrolled != last[1]) {
+                    last[1] = scrolled;
+                    skin.recordBehind();
+                    skin.invalidateSelf();
+                }
             });
             return true;
         });
