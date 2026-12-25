@@ -625,7 +625,7 @@ public final class GramGlassPill extends FrameLayout {
     private static final ArrayList<Card> cards = new ArrayList<>();
 
     private static boolean ours(View v) {
-        return v instanceof GramGlassPill || v instanceof Menu || v instanceof Touch;
+        return v instanceof GramGlassPill || v instanceof Menu || v instanceof Touch || v instanceof Under;
     }
 
     private static void walk(View v, ArrayList<View> out) {
@@ -1013,10 +1013,6 @@ public final class GramGlassPill extends FrameLayout {
     private static ViewGroup pager;
     private static boolean swiping;
     private static int mediaLimit = Integer.MAX_VALUE;
-    /** Contenedores a los que se les quitó el recorte mientras dura el deslizamiento. */
-    private static final ArrayList<ViewGroup> opened = new ArrayList<>();
-    private static final ArrayList<boolean[]> was = new ArrayList<>();
-
     private static void trackPager() {
         if (pager == null || !pager.isShown()) {
             pager = null;
@@ -1039,26 +1035,72 @@ public final class GramGlassPill extends FrameLayout {
                 if (off > 2 && off < pager.getHeight() - 2) now = true;
             }
         }
-        if (now == swiping) return;
         swiping = now;
-        if (now) {
-            int bottom = mediaLimit + (skin == null ? 0 : (int) (skin.bar.getHeight() * 0.9f));
-            for (ViewParent p = pager; p instanceof ViewGroup; p = p.getParent()) {
-                ViewGroup g = (ViewGroup) p;
-                opened.add(g);
-                was.add(new boolean[] {g.getClipChildren(), g.getClipToPadding()});
-                g.setClipChildren(false);
-                g.setClipToPadding(false);
-                if (g.getHeight() >= bottom) break;
+    }
+
+    private static Under under;
+
+    /** Vista propia detrás de la barra: continúa el video mientras se desliza, sin depender del recorte de TikTok. */
+    private static final class Under extends View {
+        Under(Context c) { super(c); }
+
+        @Override protected void onDraw(Canvas canvas) {
+            if (!swiping || sheet || skin == null || skin.behind != null) return;
+            int[] at = new int[2], from = new int[2];
+            getLocationInWindow(at);
+            canvas.clipRect(0, Math.max(0, mediaLimit - at[1]), getWidth(), getHeight());
+            for (View m : media) {
+                if (!m.isShown()) continue;
+                m.getLocationInWindow(from);
+                canvas.save();
+                canvas.translate(from[0] - at[0], from[1] - at[1]);
+                drawMedia(canvas, m);
+                canvas.restore();
             }
-        } else {
-            for (int i = 0; i < opened.size(); i++) {
-                opened.get(i).setClipChildren(was.get(i)[0]);
-                opened.get(i).setClipToPadding(was.get(i)[1]);
-            }
-            opened.clear();
-            was.clear();
         }
+    }
+
+    private static final ArrayList<Fade> fades = new ArrayList<>();
+
+    /** Oscurecido muy suave al final del video; vive con él y queda debajo de los textos. */
+    private static final class Fade extends Drawable {
+        final View video;
+        final ViewGroup host;
+        private final Paint paint = new Paint();
+        private float from, to;
+
+        Fade(View video) {
+            this.video = video;
+            host = (ViewGroup) video.getParent();
+            paint.setDither(true);
+            host.getOverlay().add(this);
+        }
+
+        @Override public void draw(Canvas canvas) {
+            View root = video.getRootView();
+            float sx = video.getScaleX(), sy = video.getScaleY();
+            float w = video.getWidth(), h = video.getHeight();
+            // Los videos apaisados o pequeños se quedan como están
+            if (sheet || w < root.getWidth() * 0.9f || h * sy < root.getHeight() * 0.65f) return;
+            float length = 96 * video.getResources().getDisplayMetrics().density / Math.max(0.1f, sy);
+            if (from != h - length || to != h) {
+                from = h - length;
+                to = h;
+                paint.setShader(new LinearGradient(0, from, 0, to,
+                        new int[] {0x00000000, 0x0A000000, 0x21000000, 0x47000000, 0x73000000, 0x8C000000},
+                        new float[] {0f, 0.2f, 0.4f, 0.6f, 0.82f, 1f}, Shader.TileMode.CLAMP));
+            }
+            canvas.save();
+            canvas.translate(video.getLeft() + video.getTranslationX(), video.getTop() + video.getTranslationY());
+            canvas.translate(video.getPivotX() * (1 - sx), video.getPivotY() * (1 - sy));
+            canvas.scale(sx, sy);
+            canvas.drawRect(0, from, w, to, paint);
+            canvas.restore();
+        }
+
+        @Override public void setAlpha(int alpha) { }
+        @Override public void setColorFilter(ColorFilter filter) { }
+        @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
     }
 
     private static int area(View v) {
@@ -1088,7 +1130,7 @@ public final class GramGlassPill extends FrameLayout {
 
     /** Diagnóstico: mantener presionada la píldora de arriba. */
     private static void report(View root, Context c) {
-        StringBuilder out = new StringBuilder("v24 " + social + ", medios " + media.size() + ", barra " + (skin != null)
+        StringBuilder out = new StringBuilder("v25 " + social + ", medios " + media.size() + ", barra " + (skin != null)
                 + ", progreso " + (seek != null) + "\nError: " + c.getSharedPreferences("gram", 0).getString("error", "ninguno") + "\n");
         for (Card card : cards) {
             if (skin != null || !card.name.isShown() || area(card.name) == 0) continue;
@@ -1194,6 +1236,18 @@ public final class GramGlassPill extends FrameLayout {
     private static void refreshMedia(View root) {
         media.clear();
         findMedia(root, root, media);
+        for (java.util.Iterator<Fade> it = fades.iterator(); it.hasNext(); ) {
+            Fade f = it.next();
+            if (media.contains(f.video) && f.video.getParent() == f.host) continue;
+            f.host.getOverlay().remove(f);
+            it.remove();
+        }
+        for (View v : media) {
+            if (!(v instanceof TextureView) || !(v.getParent() instanceof ViewGroup)) continue;
+            boolean known = false;
+            for (Fade f : fades) known |= f.video == v;
+            if (!known) fades.add(new Fade(v));
+        }
     }
 
     private static void update(ViewGroup root, GramGlassPill top, GramGlassPill search, GramGlassPill live) {
@@ -1254,10 +1308,19 @@ public final class GramGlassPill extends FrameLayout {
             skin.cells.clear();
             skin.cells.addAll(cells);
             // Un poco más arriba, para no pegarse a la navegación del sistema
-            bar.setTranslationY(-LIFT_DP * d);
+            // Con los comentarios abiertos se saca de la pantalla, para que no tape ni reciba toques
+            bar.setTranslationY(sheet ? bar.getHeight() * 3 : -LIFT_DP * d);
+            if (bar.getParent() instanceof FrameLayout && (under == null || under.getParent() != bar.getParent())) {
+                if (under != null && under.getParent() instanceof ViewGroup) ((ViewGroup) under.getParent()).removeView(under);
+                under = new Under(root.getContext());
+                FrameLayout parent = (FrameLayout) bar.getParent();
+                parent.addView(under, parent.indexOfChild(bar),
+                        new FrameLayout.LayoutParams(-1, bar.getHeight(), Gravity.BOTTOM));
+            }
             int[] edge = new int[2];
             bar.getLocationInWindow(edge);
-            feedBottom = edge[1];
+            // Su sitio real, aunque ahora esté desplazada
+            feedBottom = edge[1] - (int) bar.getTranslationY() - (int) (LIFT_DP * d);
             for (View v = (View) bar.getParent(); v != null && v.getHeight() < root.getHeight() / 5;
                     v = v.getParent() instanceof View ? (View) v.getParent() : null)
                 if (v.getBackground() != null) v.getBackground().mutate().setAlpha(video ? 0 : 255);
@@ -1605,8 +1668,8 @@ public final class GramGlassPill extends FrameLayout {
         cards.clear();
         pager = null;
         swiping = false;
-        opened.clear();
-        was.clear();
+        under = null;
+        fades.clear();
         drawnMedia.clear();
         skins.clear();
         skin = null;
@@ -1626,7 +1689,9 @@ public final class GramGlassPill extends FrameLayout {
         root.getViewTreeObserver().addOnPreDrawListener(() -> {
             safe(app, () -> {
                 for (Card c : cards) if (c.valid()) c.apply(root);
+                boolean sliding = swiping;
                 trackPager();
+                if (under != null && sliding != swiping) under.invalidate();
                 touch.track(!searching || bigVideo(root));
                 boolean dirty = false;
                 long place = sheet ? 1 : 0;
@@ -1641,6 +1706,7 @@ public final class GramGlassPill extends FrameLayout {
                 boolean moved = place != last[0];
                 if (dirty || moved) {
                     last[0] = place;
+                    if (under != null) under.invalidate();
                     top.glass.invalidate();
                     search.glass.invalidate();
                     live.glass.invalidate();
