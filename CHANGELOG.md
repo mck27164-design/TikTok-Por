@@ -1,3 +1,9 @@
+## [1.0.0-dev.31](https://github.com/mck27164-design/TikTok-Por/compare/v1.0.0-dev.30...v1.0.0-dev.31) (2026-12-25)
+
+### 🐛 Bug Fixes
+
+* franja al deslizar, degradado suave y barra en comentarios ([67cf96a](https://github.com/mck27164-design/TikTok-Por/commit/67cf96a2e9505df8fbc9fc5c5d37934745cd78b1))
+
 ## [1.0.0-dev.30](https://github.com/mck27164-design/TikTok-Por/compare/v1.0.0-dev.29...v1.0.0-dev.30) (2026-12-25)
 
 ### 🐛 Bug Fixes
