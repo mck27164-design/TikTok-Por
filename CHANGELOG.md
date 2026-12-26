@@ -1,3 +1,9 @@
+## [1.0.0-dev.35](https://github.com/mck27164-design/TikTok-Por/compare/v1.0.0-dev.34...v1.0.0-dev.35) (2026-12-26)
+
+### 🐛 Bug Fixes
+
+* relleno continuo hasta la barra ([7cedd24](https://github.com/mck27164-design/TikTok-Por/commit/7cedd2424a3f188e19ebd4b0617bc237cc000ef6))
+
 ## [1.0.0-dev.34](https://github.com/mck27164-design/TikTok-Por/compare/v1.0.0-dev.33...v1.0.0-dev.34) (2026-12-26)
 
 ### 🐛 Bug Fixes
