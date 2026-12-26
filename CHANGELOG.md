@@ -1,3 +1,9 @@
+## [1.0.0-dev.33](https://github.com/mck27164-design/TikTok-Por/compare/v1.0.0-dev.32...v1.0.0-dev.33) (2026-12-26)
+
+### 🐛 Bug Fixes
+
+* degradado visible, comentario y boton de volver ([c31996e](https://github.com/mck27164-design/TikTok-Por/commit/c31996eb34b6240d23902917d403beb9c58bcef4))
+
 ## [1.0.0-dev.32](https://github.com/mck27164-design/TikTok-Por/compare/v1.0.0-dev.31...v1.0.0-dev.32) (2026-12-26)
 
 ### 🐛 Bug Fixes
