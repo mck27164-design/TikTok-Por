@@ -81,7 +81,7 @@ public final class GramGlassPill extends FrameLayout {
     private static final float LIFT_DP = 6;
     private static final int SOFT_KEY = 0x7f0f4a11, TITLE_ID = 0x7f0a789d;
     private static final int SEARCH_ID = 0x7f0a3665, NAME_ID = 0x7f0a8835;
-    private static final int TOP = 0, SEARCH = 1, LIVE = 2;
+    private static final int TOP = 0, SEARCH = 1, LIVE = 2, BACK = 3;
     private static final String TAG = "gram_pill";
     /** Videos y fotos grandes: se dibujan directo desde la GPU, sin copiarlos a memoria. */
     private static final ArrayList<View> media = new ArrayList<>();
@@ -90,6 +90,61 @@ public final class GramGlassPill extends FrameLayout {
     private static View liveIcon;
     private static NavSkin skin;
     private static SeekBar seek;
+
+    private static final ArrayList<Fade> fades = new ArrayList<>();
+
+    /** Funde el final del video con el negro; vive en la capa del video, bajo los textos. */
+    private static final class Fade extends Drawable {
+        final View video;
+        final ViewGroup host;
+        private final Paint paint = new Paint();
+        private float from, to;
+        private int end;
+
+        Fade(View video) {
+            this.video = video;
+            host = (ViewGroup) video.getParent();
+            paint.setDither(true);
+            setBounds(0, 0, 10000, 10000);
+            host.getOverlay().add(this);
+            invalidateSelf();
+        }
+
+        @Override public void draw(Canvas canvas) {
+            View root = video.getRootView();
+            float sx = video.getScaleX(), sy = Math.max(0.1f, video.getScaleY());
+            float w = video.getWidth(), h = video.getHeight(), d = video.getResources().getDisplayMetrics().density;
+            if (sheet || w * sx < root.getWidth() * 0.9f || h * sy < 150 * d) return;
+            // Con negro debajo se funde casi del todo; si llega al borde de la página, solo se atenúa
+            View page = video;
+            while (page.getParent() instanceof View && page.getHeight() < root.getHeight() * 0.85f)
+                page = (View) page.getParent();
+            int[] a = new int[2], b = new int[2];
+            video.getLocationInWindow(a);
+            page.getLocationInWindow(b);
+            int now = a[1] + h * sy < b[1] + page.getHeight() - 8 * d ? 0xE6 : 0x73;
+            float length = 72 * d / sy;
+            if (from != h - length || to != h || end != now) {
+                from = h - length;
+                to = h;
+                end = now;
+                paint.setShader(new LinearGradient(0, from, 0, to,
+                        new int[] {0, (now * 8 / 100) << 24, (now * 25 / 100) << 24, (now * 52 / 100) << 24,
+                                (now * 82 / 100) << 24, now << 24},
+                        new float[] {0f, 0.2f, 0.4f, 0.6f, 0.8f, 1f}, Shader.TileMode.CLAMP));
+            }
+            canvas.save();
+            canvas.translate(video.getLeft() + video.getTranslationX(), video.getTop() + video.getTranslationY());
+            canvas.translate(video.getPivotX() * (1 - sx), video.getPivotY() * (1 - video.getScaleY()));
+            canvas.scale(sx, video.getScaleY());
+            canvas.drawRect(0, from, w, to, paint);
+            canvas.restore();
+        }
+
+        @Override public void setAlpha(int alpha) { }
+        @Override public void setColorFilter(ColorFilter filter) { }
+        @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
+    }
 
     private static void drawMedia(Canvas canvas, View v) {
         canvas.save();
@@ -344,6 +399,7 @@ public final class GramGlassPill extends FrameLayout {
         @Override protected void onDraw(Canvas canvas) {
             if (mode == LIVE) drawLive(canvas);
             else if (mode == SEARCH) drawSearch(canvas);
+            else if (mode == BACK) drawBack(canvas);
             else if (!targets.isEmpty()) drawTitle(canvas, label(current(targets)));
         }
 
@@ -353,6 +409,15 @@ public final class GramGlassPill extends FrameLayout {
             paint.setStrokeCap(Paint.Cap.ROUND);
             paint.setStrokeJoin(Paint.Join.ROUND);
             paint.setColor(Color.WHITE);
+        }
+
+        private void drawBack(Canvas canvas) {
+            float cx = getWidth() / 2f, cy = getHeight() / 2f;
+            line(2.1f);
+            canvas.drawLine(cx - 8 * dp, cy, cx + 8 * dp, cy, paint);
+            canvas.drawLine(cx - 8 * dp, cy, cx - 1 * dp, cy - 7 * dp, paint);
+            canvas.drawLine(cx - 8 * dp, cy, cx - 1 * dp, cy + 7 * dp, paint);
+            paint.setStyle(Paint.Style.FILL);
         }
 
         private void drawSearch(Canvas canvas) {
@@ -412,7 +477,7 @@ public final class GramGlassPill extends FrameLayout {
             if (e.getAction() != MotionEvent.ACTION_UP) return true;
             if (mode == TOP && e.getEventTime() - down > 700) report(getRootView(), getContext());
             else if (mode == TOP) menu.open(targets, GramGlassPill.this);
-            else if (mode == SEARCH) click(targets.get(0));
+            else if (mode == SEARCH || mode == BACK) click(targets.get(0));
             else if (liveIcon != null && label(liveIcon).equalsIgnoreCase("LIVE")) click(liveIcon);
             else openLive(getContext());
             return true;
@@ -1093,7 +1158,7 @@ public final class GramGlassPill extends FrameLayout {
 
     /** Diagnóstico: mantener presionada la píldora de arriba. */
     private static void report(View root, Context c) {
-        StringBuilder out = new StringBuilder("v26 " + social + ", medios " + media.size() + ", barra " + (skin != null)
+        StringBuilder out = new StringBuilder("v27 " + social + ", medios " + media.size() + ", barra " + (skin != null)
                 + ", progreso " + (seek != null) + "\nError: " + c.getSharedPreferences("gram", 0).getString("error", "ninguno") + "\n");
         for (Card card : cards) {
             if (skin != null || !card.name.isShown() || area(card.name) == 0) continue;
@@ -1199,6 +1264,19 @@ public final class GramGlassPill extends FrameLayout {
     private static void refreshMedia(View root) {
         media.clear();
         findMedia(root, root, media);
+        for (java.util.Iterator<Fade> it = fades.iterator(); it.hasNext(); ) {
+            Fade f = it.next();
+            if (!f.video.isAttachedToWindow() || f.video.getParent() != f.host) {
+                f.host.getOverlay().remove(f);
+                it.remove();
+            }
+        }
+        for (View v : media) {
+            if (!(v instanceof TextureView) || !(v.getParent() instanceof ViewGroup)) continue;
+            boolean known = false;
+            for (Fade f : fades) known |= f.video == v;
+            if (!known) fades.add(new Fade(v));
+        }
     }
 
     private static void update(ViewGroup root, GramGlassPill top, GramGlassPill search, GramGlassPill live) {
@@ -1219,7 +1297,28 @@ public final class GramGlassPill extends FrameLayout {
         sheet = onScreen(root, TITLE_ID) || commentsOpen(root, root.getHeight()) || (!video && bottomInput(root, root.getHeight()));
         ArrayList<View> all = new ArrayList<>();
         walk(root, all);
+        searchField = null;
         skinFields(root, all);
+        GramGlassPill back = null;
+        for (int i = 0; i < root.getChildCount(); i++) {
+            View child = root.getChildAt(i);
+            if (child instanceof GramGlassPill && ((GramGlassPill) child).mode == BACK) back = (GramGlassPill) child;
+        }
+        if (back != null) {
+            ArrayList<View> arrow = new ArrayList<>();
+            View found = searching && !video ? null : backArrow(all, d);
+            if (found != null) {
+                int size = (int) (40 * d);
+                int[] at = new int[2], base = new int[2];
+                found.getLocationInWindow(at);
+                root.getLocationInWindow(base);
+                setBounds(back, Math.max(0, at[0] - base[0] + (found.getWidth() - size) / 2),
+                        at[1] - base[1] + (found.getHeight() - size) / 2, size, size);
+                arrow.add(found);
+                back.glass.invalidate();
+            }
+            back.show(arrow);
+        }
         if (sheet && passes % 4 == 3) {
             StringBuilder seen = new StringBuilder("\n");
             texts(root, root, seen);
@@ -1504,18 +1603,41 @@ public final class GramGlassPill extends FrameLayout {
         @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
     }
 
+    private static View searchField;
+
+    /** La flecha de volver: el icono a la izquierda del buscador, a su misma altura. */
+    private static View backArrow(ArrayList<View> all, float d) {
+        if (searchField == null || !searchField.isShown()) return null;
+        int[] field = new int[2], at = new int[2];
+        searchField.getLocationInWindow(field);
+        float middle = field[1] + searchField.getHeight() / 2f;
+        for (View v : all) {
+            if (!(v instanceof android.widget.ImageView) || area(v) == 0 || v.getWidth() > 64 * d) continue;
+            v.getLocationInWindow(at);
+            if (at[0] >= 0 && at[0] + v.getWidth() <= field[0] + 8 * d
+                    && Math.abs(at[1] + v.getHeight() / 2f - middle) < 20 * d) return v;
+        }
+        return null;
+    }
+
     private static void skinFields(View root, ArrayList<View> all) {
         float d = root.getResources().getDisplayMetrics().density;
         for (View v : all) {
             if (!(v instanceof TextView) || area(v) == 0) continue;
             TextView t = (TextView) v;
             String text = (t.getText() + " " + t.getHint()).toLowerCase(java.util.Locale.ROOT);
-            if (!text.matches("(?s).*(add comment|agregar (un )?comentario|añadir (un )?comentario|find related|buscar contenido).*"))
+            if (!text.matches("(?s).*(find related|buscar contenido).*"))
                 continue;
             View field = v;
             while (field != null && field.getBackground() == null && field.getParent() instanceof View)
                 field = (View) field.getParent();
             if (field == null || field.getHeight() > 70 * d || field.getWidth() < root.getWidth() * 0.6f) continue;
+            searchField = field;
+            ViewGroup.LayoutParams size = field.getLayoutParams();
+            if (field.getHeight() > 0 && size.height != (int) (40 * d)) {
+                size.height = (int) (40 * d);
+                field.setLayoutParams(size);
+            }
             FieldSkin mine = skins.get(field);
             if (mine == null) skins.put(field, mine = new FieldSkin(field));
             if (field.getBackground() != mine) {
@@ -1662,7 +1784,8 @@ public final class GramGlassPill extends FrameLayout {
         });
         float d = root.getResources().getDisplayMetrics().density;
         GramGlassPill top = new GramGlassPill(activity, TOP), search = new GramGlassPill(activity, SEARCH),
-                live = new GramGlassPill(activity, LIVE);
+                live = new GramGlassPill(activity, LIVE),
+                back = new GramGlassPill(activity, BACK);
         top.setTag(TAG);
         media.clear();
         pager = null;
@@ -1676,6 +1799,7 @@ public final class GramGlassPill extends FrameLayout {
         root.addView(top, new FrameLayout.LayoutParams(1, 1, Gravity.TOP | Gravity.LEFT));
         root.addView(search, new FrameLayout.LayoutParams(1, 1, Gravity.TOP | Gravity.LEFT));
         root.addView(live, new FrameLayout.LayoutParams(1, 1, Gravity.TOP | Gravity.LEFT));
+        root.addView(back, new FrameLayout.LayoutParams(1, 1, Gravity.TOP | Gravity.LEFT));
         touch = new Touch(activity);
         root.addView(touch, new FrameLayout.LayoutParams(-1, (int) (52 * d), Gravity.TOP));
         menu = new Menu(activity);
