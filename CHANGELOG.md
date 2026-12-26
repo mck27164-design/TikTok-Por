@@ -1,3 +1,9 @@
+## [1.0.0-dev.32](https://github.com/mck27164-design/TikTok-Por/compare/v1.0.0-dev.31...v1.0.0-dev.32) (2026-12-26)
+
+### 🐛 Bug Fixes
+
+* degradado, comentarios y videos abiertos ([0cbd4dc](https://github.com/mck27164-design/TikTok-Por/commit/0cbd4dc79b818a25c90f8a6755cfc8d5ece87808))
+
 ## [1.0.0-dev.31](https://github.com/mck27164-design/TikTok-Por/compare/v1.0.0-dev.30...v1.0.0-dev.31) (2026-12-25)
 
 ### 🐛 Bug Fixes
