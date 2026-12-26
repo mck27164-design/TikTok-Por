@@ -1,3 +1,9 @@
+## [1.0.0-dev.34](https://github.com/mck27164-design/TikTok-Por/compare/v1.0.0-dev.33...v1.0.0-dev.34) (2026-12-26)
+
+### 🐛 Bug Fixes
+
+* inbox, shop y errores antiguos ([34f1ee7](https://github.com/mck27164-design/TikTok-Por/commit/34f1ee7b48b31839c93dd5cbcc406963e061c559))
+
 ## [1.0.0-dev.33](https://github.com/mck27164-design/TikTok-Por/compare/v1.0.0-dev.32...v1.0.0-dev.33) (2026-12-26)
 
 ### 🐛 Bug Fixes
