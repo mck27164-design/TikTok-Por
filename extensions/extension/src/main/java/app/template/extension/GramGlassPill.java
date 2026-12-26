@@ -79,7 +79,7 @@ public final class GramGlassPill extends FrameLayout {
 
     private static final int NAV_ID = 0x7f0a4d94, DIVIDER_ID = 0x7f0a0e8d;
     private static final float LIFT_DP = 6;
-    private static final String VERSION = "v30";
+    private static final String VERSION = "v31";
     private static final int TITLE_ID = 0x7f0a789d;
     private static final int SEARCH_ID = 0x7f0a3665, NAME_ID = 0x7f0a8835;
     private static final int TOP = 0, SEARCH = 1, LIVE = 2, BACK = 3;
@@ -93,7 +93,7 @@ public final class GramGlassPill extends FrameLayout {
     private static SeekBar seek;
 
     /** Alto de la transición sobre el video y distancia en la que termina de oscurecer. */
-    private static final float BAND_DP = 96, SPAN_DP = 220, BLUR_DP = 34;
+    private static final float BAND_DP = 40, SPAN_DP = 170, BLUR_DP = 34;
     /** El relleno va desenfocado, así que basta con 1/16 de los píxeles. */
     private static final int SHRINK = 4;
     private static final ArrayList<Fill> fills = new ArrayList<>();
@@ -104,7 +104,7 @@ public final class GramGlassPill extends FrameLayout {
         "uniform float dark;\n" +
         "half4 main(float2 p) {\n" +
         "  float a = smoothstep(0.0, solid, p.y);\n" +
-        "  float k = mix(0.9, 0.42, smoothstep(0.0, dark, p.y));\n" +
+        "  float k = mix(0.95, 0.5, smoothstep(0.0, dark, p.y));\n" +
         "  half n = (fract(sin(dot(p, float2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;\n" +
         "  half3 src = img.eval(p).rgb;\n" +
         "  half grey = dot(src, half3(0.299, 0.587, 0.114));\n" +
@@ -1194,9 +1194,14 @@ public final class GramGlassPill extends FrameLayout {
         Under(Context c) { super(c); }
 
         @Override protected void onDraw(Canvas canvas) {
-            if (!swiping || sheet || skin == null || skin.behind != null) return;
+            if (sheet || skin == null || skin.behind != null) return;
             int[] at = new int[2], from = new int[2];
             getLocationInWindow(at);
+            if (!swiping) {
+                // En reposo, el relleno del video actual llega hasta abajo
+                for (Fill f : fills) if (f.video.isShown()) f.drawAt(canvas, at[0], at[1]);
+                return;
+            }
             canvas.clipRect(0, Math.max(0, mediaLimit - at[1]), getWidth(), getHeight());
             for (View m : media) {
                 if (!m.isShown()) continue;
@@ -1454,6 +1459,7 @@ public final class GramGlassPill extends FrameLayout {
             }
             int[] edge = new int[2];
             bar.getLocationInWindow(edge);
+            if (under != null) under.invalidate();
             // Su sitio real, aunque ahora esté desplazada
             feedBottom = edge[1] - (int) bar.getTranslationY() - (int) (LIFT_DP * d);
             for (View v = (View) bar.getParent(); v != null && v.getHeight() < root.getHeight() / 5;
@@ -1706,6 +1712,12 @@ public final class GramGlassPill extends FrameLayout {
             if (field == null) return;
             int[] at = new int[2];
             field.getLocationInWindow(at);
+            if (sideways > 0 && !sheet) {
+                canvas.save();
+                canvas.clipRect(0, 0, field.getWidth(), field.getHeight());
+                for (Fill f : fills) if (f.video.isShown()) f.drawAt(canvas, at[0], at[1]);
+                canvas.restore();
+            }
             canvas.save();
             canvas.translate(sideways, upright);
             lens.draw(canvas, at[0] + sideways, at[1] + upright, field.getWidth() - 2 * sideways,
