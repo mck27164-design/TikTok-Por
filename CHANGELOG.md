@@ -1,3 +1,9 @@
+## [1.0.0-dev.36](https://github.com/mck27164-design/TikTok-Por/compare/v1.0.0-dev.35...v1.0.0-dev.36) (2026-12-27)
+
+### 🐛 Bug Fixes
+
+* optimizacion de recorridos y busquedas ([a6324e4](https://github.com/mck27164-design/TikTok-Por/commit/a6324e48893587fafd08d4ca7ef64aa8cd4597af))
+
 ## [1.0.0-dev.35](https://github.com/mck27164-design/TikTok-Por/compare/v1.0.0-dev.34...v1.0.0-dev.35) (2026-12-26)
 
 ### 🐛 Bug Fixes
