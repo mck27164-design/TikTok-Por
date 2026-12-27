@@ -1,3 +1,9 @@
+## [1.0.0-dev.38](https://github.com/mck27164-design/TikTok-Por/compare/v1.0.0-dev.37...v1.0.0-dev.38) (2026-12-27)
+
+### 🐛 Bug Fixes
+
+* franja en inbox, perfil y friends ([1b9dcdc](https://github.com/mck27164-design/TikTok-Por/commit/1b9dcdc2162989c0071cfab824c0fed9a5bb9c04))
+
 ## [1.0.0-dev.37](https://github.com/mck27164-design/TikTok-Por/compare/v1.0.0-dev.36...v1.0.0-dev.37) (2026-12-27)
 
 ### 🐛 Bug Fixes
