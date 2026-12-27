@@ -83,7 +83,7 @@ public final class GramGlassPill extends FrameLayout {
             "add comment|agregar (un )?comentario|añadir (un )?comentario", 66);
     private static final java.util.regex.Pattern RELATED = java.util.regex.Pattern.compile(
             "find related|buscar contenido", 66);
-    private static final String VERSION = "v34";
+    private static final String VERSION = "v35";
     private static final int TITLE_ID = 0x7f0a789d;
     private static final int SEARCH_ID = 0x7f0a3665, NAME_ID = 0x7f0a8835;
     private static final int TOP = 0, SEARCH = 1, LIVE = 2, BACK = 3;
@@ -1260,6 +1260,7 @@ public final class GramGlassPill extends FrameLayout {
             }
         }
         out.append("Fuera del feed: ").append(lower);
+        out.append("Panel: ").append(panel);
         texts(root, root, out);
         ((android.content.ClipboardManager) c.getSystemService(Context.CLIPBOARD_SERVICE))
                 .setPrimaryClip(android.content.ClipData.newPlainText("glass", out));
@@ -1390,6 +1391,7 @@ public final class GramGlassPill extends FrameLayout {
         searching = searchOpen(root, root.getHeight());
         // La barra «Agregar comentario» de un video abierto no es el panel de comentarios
         panelOpen = onScreen(root, TITLE_ID) || commentsOpen(root, root.getHeight());
+        if (panelOpen && passes % 4 == 1) panelViews(root);
         sheet = panelOpen || (!video && bottomInput(root, root.getHeight()));
         searchField = null;
         skinFields(root, all);
@@ -1468,10 +1470,15 @@ public final class GramGlassPill extends FrameLayout {
             if (under != null) under.invalidate();
             // Su sitio real, aunque ahora esté desplazada
             feedBottom = edge[1] - (int) bar.getTranslationY() - (int) (LIFT_DP * d);
+            // En Inbox y Perfil manda la pestaña: el feed puede seguir "visible" por detrás
+            boolean listTab = false;
+            for (View cell : cells)
+                listTab |= selected(cell) && is(cell, "inbox", "mensajes", "bandeja", "profile", "perfil");
+            boolean onFeed = video && !listTab;
             for (View v = (View) bar.getParent(); v != null && v.getHeight() < root.getHeight() / 5;
                     v = v.getParent() instanceof View ? (View) v.getParent() : null)
-                if (v.getBackground() != null) v.getBackground().mutate().setAlpha(video ? 0 : 255);
-            View behind = video ? null : pageBehind(bar, root);
+                if (v.getBackground() != null) v.getBackground().mutate().setAlpha(onFeed ? 0 : 255);
+            View behind = onFeed ? null : pageBehind(bar, root);
             boolean changed = behind != skin.behind;
             skin.behind = behind;
             if (!video && passes % 4 == 1) skin.isLight = skin.light();
@@ -1485,9 +1492,10 @@ public final class GramGlassPill extends FrameLayout {
                 skin.invalidateSelf();
             }
             findSeek(root, all);
-            if (video) hideShade(root, all);
+            if (onFeed) hideShade(root, all);
             else for (View cell : cells)
-                if (selected(cell) && is(cell, "inbox", "mensajes", "bandeja", "profile", "perfil")) {
+                if (selected(cell) && is(cell, "inbox", "mensajes", "bandeja", "profile", "perfil",
+                        "friends", "amigos")) {
                     reachBottom(root, all, bar.getHeight());
                     if (passes % 8 == 3) lowerViews(root, all, edge[1], label(cell));
                 }
@@ -1570,6 +1578,26 @@ public final class GramGlassPill extends FrameLayout {
             seek.setTranslationY(-(4 + LIFT_DP) * d);
             seek.setScaleX(Math.min(1f, (root.getWidth() - 56 * d) / seek.getWidth()));
         }
+    }
+
+    /** Diagnóstico del panel: tamaños de la lista, de la barra de escritura y de quienes las contienen. */
+    private static void panelViews(View root) {
+        StringBuilder out = new StringBuilder("\n");
+        int[] at = new int[2];
+        for (int id : new int[] {0x7f0a18eb, 0x7f0a1886}) {
+            out.append(id == 0x7f0a18eb ? "lista\n" : "escritura\n");
+            for (View v = root.findViewById(id); v != null && out.length() < 3000;
+                    v = v.getParent() instanceof View ? (View) v.getParent() : null) {
+                v.getLocationInWindow(at);
+                ViewGroup.LayoutParams p = v.getLayoutParams();
+                out.append(v.getClass().getName()).append(" #").append(Integer.toHexString(v.getId()))
+                   .append(" y=").append(at[1]).append(" h=").append(v.getHeight()).append('/')
+                   .append(p == null ? 0 : p.height).append(" pad=").append(v.getPaddingBottom()).append(" mb=")
+                   .append(p instanceof ViewGroup.MarginLayoutParams ? ((ViewGroup.MarginLayoutParams) p).bottomMargin : 0)
+                   .append(v.getBackground() != null ? " fondo" : "").append('\n');
+            }
+        }
+        panel = out.toString();
     }
 
     /** Diagnóstico de Inbox y Perfil: qué vistas anchas llegan a la zona de la barra. */
@@ -1757,7 +1785,7 @@ public final class GramGlassPill extends FrameLayout {
 
     private static View searchField;
     private static boolean shopping, panelOpen;
-    private static String lower = "sin visitar";
+    private static String lower = "sin visitar", panel = "sin abrir";
 
     /** La flecha de volver: el icono a la izquierda del buscador, a su misma altura. */
     private static View backArrow(ArrayList<View> all, float d) {
