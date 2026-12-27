@@ -1,3 +1,9 @@
+## [1.0.0-dev.37](https://github.com/mck27164-design/TikTok-Por/compare/v1.0.0-dev.36...v1.0.0-dev.37) (2026-12-27)
+
+### 🐛 Bug Fixes
+
+* vidrio pegado, autor bajado y apaisados ([66fd269](https://github.com/mck27164-design/TikTok-Por/commit/66fd26952ae1c445b7aaf523bf8d1be43cfb784a))
+
 ## [1.0.0-dev.36](https://github.com/mck27164-design/TikTok-Por/compare/v1.0.0-dev.35...v1.0.0-dev.36) (2026-12-27)
 
 ### 🐛 Bug Fixes
